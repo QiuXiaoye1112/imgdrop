@@ -12,7 +12,7 @@
 - 不要把密码、SSH 私钥或 `/etc/imgdrop-web.env` 上传到 Git。
 
 ```bash
-git clone https://github.com/你的用户名/imgdrop.git
+git clone https://github.com/QiuXiaoye1112/imgdrop.git
 cd imgdrop
 sudo ./install.sh --domain img.example.com --email admin@example.com
 ```
