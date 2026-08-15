@@ -6,17 +6,26 @@
 
 ## 一键部署
 
-适用于 Debian/Ubuntu 新主机。执行前请确认：
+适用于 Debian/Ubuntu 新主机。新主机需要可以使用 `sudo`。不要把密码、SSH 私钥或 `/etc/imgdrop-web.env` 上传到 Git。
 
-- 已经准备好自己的反向代理；
-- 反向代理可以访问本机 `127.0.0.1:18080`；
-- 新主机可以使用 `sudo`；
-- 不要把密码、SSH 私钥或 `/etc/imgdrop-web.env` 上传到 Git。
+有域名、由自己的反向代理接入时：
 
 ```bash
 git clone https://github.com/QiuXiaoye1112/imgdrop.git
 cd imgdrop
 sudo ./install.sh --public-url https://img.example.com
+```
+
+没有域名、直接使用公网 IP 时：
+
+```bash
+sudo ./install.sh --bind 0.0.0.0 --public-url http://203.0.113.10:18080
+```
+
+只在本机测试时：
+
+```bash
+sudo ./install.sh
 ```
 
 安装脚本会自动：
@@ -25,11 +34,11 @@ sudo ./install.sh --public-url https://img.example.com
 - 创建无终端登录权限的 `imgdrop` 服务账号；
 - 初始化用户名和密码；
 - 部署网页、Python API、systemd 服务和容量检查定时器；
-- 让主服务监听 `127.0.0.1:18080`。
+- 让主服务监听指定地址和端口，默认是 `127.0.0.1:18080`。
 
 首次运行会交互式询问初始用户名和密码。重复执行更新时会保留已有用户名、密码、会话密钥和图片文件。
 
-`--public-url` 只用于生成图片复制链接，不会创建任何 Web 服务器配置。省略时默认使用 `https://img.ethantechie.top`。
+`--public-url` 只用于生成图片复制链接，不会创建任何 Web 服务器配置。省略时会根据监听地址和端口生成本地地址。`--bind` 和 `--port` 都是可选参数，端口默认 `18080`。
 
 ## 反向代理需要接入的内容
 
@@ -40,7 +49,7 @@ sudo ./install.sh --public-url https://img.example.com
 - 图片路径指向 `/srv/img/files`，只允许 GET/HEAD；
 - 外部域名与 `--public-url` 保持一致。
 
-主服务默认不直接暴露公网，只监听本机回环地址。
+主服务默认不直接暴露公网，只监听本机回环地址。若使用 `--bind 0.0.0.0` 直接通过 IP 访问，请自行配置防火墙；HTTP 明文方式只适合临时测试。
 
 ## 目录和服务
 
@@ -50,7 +59,7 @@ sudo ./install.sh --public-url https://img.example.com
 - 账号状态：`/srv/img/app/state`
 - systemd：`imgdrop-web.service`
 - 容量检查：`img-quota-check.timer`
-- 默认端口：`127.0.0.1:18080`
+- 默认监听：`127.0.0.1:18080`
 
 网页上传不需要 SFTP 或图床 SSH 密钥；SSH 密钥只用于服务器管理。
 
@@ -58,7 +67,7 @@ sudo ./install.sh --public-url https://img.example.com
 
 ```bash
 git pull
-sudo ./install.sh --public-url https://img.example.com
+sudo ./install.sh --public-url https://img.example.com --bind 127.0.0.1 --port 18080
 ```
 
 Git 仓库不包含图片、密码和密钥。新主机迁移时，图片目录和 `/srv/img/app/state` 需要从备份恢复。
