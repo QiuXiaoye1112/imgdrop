@@ -360,7 +360,7 @@ async function moveImagesV2(ids, folderId) {
 function openMoveModal(ids) {
   state.moveIds = ids; const choices = $("moveChoices"); choices.replaceChildren();
   const addChoice = (id, name, checked) => { const label = document.createElement("label"); label.className = "folder-choice"; const input = document.createElement("input"); input.type = "radio"; input.name = "moveFolder"; input.value = id || ""; input.checked = checked; const text = document.createElement("span"); text.textContent = name; label.append(input, text); choices.append(label); };
-  addChoice(null, "未分类", !state.currentFolder); for (const folder of state.folders) addChoice(folder.id, folder.name, folder.id === state.currentFolder);
+  addChoice(null, "未分类", !state.currentFolder); for (const folder of state.folders) { if (folder.id !== state.currentFolder) addChoice(folder.id, folder.name, false); }
   $("moveError").textContent = ""; $("moveModal").classList.remove("hidden"); choices.querySelector("input:checked")?.focus();
 }
 function openFolderEditor(folder = null) {
@@ -398,7 +398,7 @@ $("loginForm").addEventListener("submit", async (event) => { event.preventDefaul
 $("logoutButton").addEventListener("click", async (event) => { const submit = event.currentTarget; if (submit.disabled) return; setBusy(submit, true, "正在退出…"); try { await api("/api/logout", { method:"POST", headers:{ "X-CSRF-Token":state.csrf } }); } catch (_) {} finally { setBusy(submit, false, "正在退出…"); showLogin(); } });
 $("accountButton").addEventListener("click", openAccount); $("usernameForm").addEventListener("submit", submitUsername); $("passwordForm").addEventListener("submit", submitPassword);
 $("newFolderButton").addEventListener("click", () => openFolderEditor(folderById(state.currentFolder))); $("folderForm").addEventListener("submit", submitFolder);
-$("cancelMove").addEventListener("click", closeModals); $("acceptMove").addEventListener("click", () => { const selected = document.querySelector("input[name=moveFolder]:checked"); moveImagesV2(state.moveIds, selected?.value || null); }); $("moveSelectedButton").addEventListener("click", () => { const ids = selectedIds(); if (ids.length) openMoveModal(ids); });
+$("cancelMove").addEventListener("click", closeModals); $("acceptMove").addEventListener("click", () => { const selected = document.querySelector("input[name=moveFolder]:checked"); if (!selected) { showToast("请选择目标分类"); return; } moveImagesV2(state.moveIds, selected.value || null); }); $("moveSelectedButton").addEventListener("click", () => { const ids = selectedIds(); if (ids.length) openMoveModal(ids); });
 $("themeButton").addEventListener("click", () => { const next = document.documentElement.dataset.theme === "light" ? "dark" : "light"; document.documentElement.dataset.theme = next; localStorage.setItem("imgdrop-theme", next); syncThemeButton(); }); syncThemeButton();
 $("processingButton").setAttribute("aria-expanded", "false");
 $("processingButton").addEventListener("click", () => { const opening = $("processingPanel").classList.contains("hidden"); setVisible("processingPanel", opening); $("processingButton").setAttribute("aria-expanded", String(opening)); if (opening) $("processingPanel").scrollIntoView({ behavior:"smooth", block:"start" }); });
