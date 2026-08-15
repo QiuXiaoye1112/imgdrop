@@ -114,7 +114,8 @@ input:disabled, select:disabled { opacity: .48; cursor: not-allowed; }
 .account-menu { position: relative; }
 .account-menu summary { display: grid; place-items: center; width: 37px; height: 37px; list-style: none; cursor: pointer; }
 .account-menu summary::-webkit-details-marker { display: none; }
-.account-dot { display: grid; place-items: center; width: 37px; height: 37px; color: var(--muted-strong); background: transparent; border-radius: 8px; font-size: 22px; line-height: 1; transition: color .18s, background .18s; }
+.account-dot { display: grid; place-items: center; width: 37px; height: 37px; color: var(--muted-strong); background: transparent; border-radius: 8px; transition: color .18s, background .18s; }
+.account-gear { display: block; width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
 .account-menu summary:hover .account-dot { color: var(--text); background: var(--panel-soft); }
 .account-popover { position: absolute; top: 46px; right: 0; z-index: 20; display: grid; gap: 3px; min-width: 170px; padding: 9px; background: var(--panel); border: 1px solid var(--line); border-radius: 9px; box-shadow: 0 15px 35px var(--shadow); }
 .account-popover strong { padding: 7px 8px 10px; border-bottom: 1px solid var(--line-soft); }
