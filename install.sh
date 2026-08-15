@@ -20,7 +20,7 @@ EOF
 
 [[ "${EUID}" -eq 0 ]] || die "请使用 sudo 执行。"
 
-BIND="${IMGDROP_BIND:-127.0.0.1}"
+BIND="${IMGDROP_BIND:-0.0.0.0}"
 PORT="${IMGDROP_PORT:-18080}"
 
 while [[ $# -gt 0 ]]; do
@@ -165,6 +165,11 @@ systemctl enable --now img-quota-check.timer
 
 printf '\n安装完成：\n'
 printf '  服务： %s:%s\n' "$BIND" "$PORT"
+if [[ "$BIND" == "0.0.0.0" || "$BIND" == "::" ]]; then
+  SERVER_IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
+  [[ -n "$SERVER_IP" ]] && printf '  访问： http://%s:%s\n' "$SERVER_IP" "$PORT"
+  printf '  防火墙：请放行 TCP %s\n' "$PORT"
+fi
 printf '  图片： %s\n' "$IMG_DIR"
 printf '  systemd： imgdrop-web.service\n'
 printf '  更新： git pull && sudo ./install.sh --bind %s --port %s\n' "$BIND" "$PORT"
