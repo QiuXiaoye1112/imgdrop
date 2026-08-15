@@ -1,5 +1,5 @@
 [Unit]
-Description=ImgDrop authenticated web uploader
+Description=ImgDrop v2 authenticated image host
 After=network-online.target
 Wants=network-online.target
 
@@ -9,7 +9,8 @@ User=imgdrop
 Group=imgdrop
 WorkingDirectory=/srv/img/app
 EnvironmentFile=/etc/imgdrop-web.env
-ExecStart=/usr/bin/python3 /srv/img/app/server.py
+Environment=PYTHONPATH=/srv/img/app/src
+ExecStart=/srv/img/venv/bin/uvicorn imgdrop.app:app --host ${IMG_BIND} --port ${IMG_PORT}
 Restart=on-failure
 RestartSec=3
 UMask=0022
