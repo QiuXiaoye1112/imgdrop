@@ -193,7 +193,7 @@ input:disabled, select:disabled { opacity: .48; cursor: not-allowed; }
 .history-actions .more-menu > summary { width: 100%; height: 35px; color: var(--muted-strong); font-size: 12px; }
 .empty { grid-column: 1 / -1; padding: 48px 20px; color: var(--muted); text-align: center; border: 1px dashed var(--line); border-radius: 8px; }
 .folder-section { padding: 18px; }
-.folder-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 180px)); gap: 8px; margin-top: 13px; }
+.folder-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; margin-top: 13px; }
 .folder-card { position: relative; min-width: 0; overflow: visible; background: linear-gradient(145deg, var(--panel-raised), var(--panel-soft)); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 8px 18px rgba(0,0,0,.12); }
 .folder-main { display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; padding: 10px 36px 10px 10px; color: var(--text); text-align: left; background: transparent; border: 0; border-radius: inherit; }
 .folder-main:hover { background: var(--panel-soft); }
