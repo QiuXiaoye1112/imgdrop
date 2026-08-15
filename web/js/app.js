@@ -102,7 +102,7 @@ function copySelector(item, actionsClass, labels) {
   return { value, actions };
 }
 function button(text, className = "button secondary") { const node = document.createElement("button"); node.type = "button"; node.className = className; node.textContent = text; return node; }
-function imageThumb(src, alt = "") { const node = document.createElement("img"); node.className = "thumb"; node.src = src; node.alt = alt; node.loading = "lazy"; node.addEventListener("error", () => { node.removeAttribute("src"); }); return node; }
+function imageThumb(src, alt = "") { const node = document.createElement("img"); node.className = "thumb"; node.src = src; node.alt = alt; node.loading = "lazy"; node.addEventListener("load", () => node.classList.remove("is-broken")); node.addEventListener("error", () => node.classList.add("is-broken")); return node; }
 function setBusy(buttonNode, busy, busyText) { if (!buttonNode.dataset.idleText) buttonNode.dataset.idleText = buttonNode.textContent; buttonNode.disabled = busy; buttonNode.textContent = busy ? busyText : buttonNode.dataset.idleText; buttonNode.setAttribute("aria-busy", String(busy)); }
 function syncThemeButton() { const light = document.documentElement.dataset.theme === "light"; $("themeButton").textContent = light ? "☾" : "☀"; $("themeButton").setAttribute("aria-label", light ? "切换为深色主题" : "切换为浅色主题"); }
 
@@ -235,6 +235,12 @@ function updateHistoryHeader() {
   setVisible("folderSection", !inside);
 }
 function historyViewKey(folderId = state.currentFolder, page = state.page) { return `${folderId || "unfiled"}:${Math.max(1, Number(page) || 1)}`; }
+function restoreHistoryThumbs() {
+  document.querySelectorAll("#historyGrid .history-item").forEach((card, index) => {
+    const item = state.history[index]; const image = card.querySelector(":scope > .thumb"); const src = imageUrl(item);
+    if (image && src && image.getAttribute("src") !== src) image.src = src;
+  });
+}
 function setRoute() {
   const route = location.hash.replace(/^#\//, "") || "upload"; const nextFolder = historyFolderFromRoute();
   const history = route === "history" || nextFolder !== null;
@@ -246,11 +252,11 @@ function setRoute() {
     setVisible("processingPanel", false); $("processingButton").setAttribute("aria-expanded", "false"); updateHistoryHeader();
     loadFolders().then(() => {
       if (state.currentFolder && !folderById(state.currentFolder)) { showToast("分类已被删除，已返回未分类"); location.hash = "#/history"; return; }
-      if (!state.historyLoaded || state.historyDirty || state.historyViewKey !== historyViewKey()) loadHistory(true, state.page);
+      if (!state.historyLoaded || state.historyDirty || state.historyViewKey !== historyViewKey()) loadHistory(true, state.page); else restoreHistoryThumbs();
     }).catch((error) => {
       $("historySummary").textContent = "读取分类失败";
       $("folderGrid").replaceChildren(Object.assign(document.createElement("div"), { className:"empty", textContent:"读取失败：" + error.message }));
-      if (!state.historyLoaded || state.historyDirty || state.historyViewKey !== historyViewKey()) loadHistory(true, state.page);
+      if (!state.historyLoaded || state.historyDirty || state.historyViewKey !== historyViewKey()) loadHistory(true, state.page); else restoreHistoryThumbs();
     });
   }
 }
