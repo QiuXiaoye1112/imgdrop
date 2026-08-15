@@ -1,103 +1,93 @@
 # ImgDrop
 
-轻量的自托管图片上传服务：原生 HTML/CSS/JavaScript 前端 + Python 标准库后端。没有 Docker、数据库或复杂图床程序。
+ImgDrop 是单用户、自托管的图片图床：上传图片、服务器端处理、历史管理和链接复制集中在一个轻量网页里。它不包含注册、多用户、API Key、OAuth、Docker、外部数据库或对象存储。
 
-本仓库只负责主服务，不安装、不配置、不管理 Nginx、Caddy、Apache 或 HTTPS。域名、反向代理和证书由用户自行处理。
+## 快速安装
 
-## 部署主服务
-
-适用于 Debian/Ubuntu 新主机。默认安装到 `/srv/img`，监听 `0.0.0.0:18080`，不需要域名。
-
-### 1. 下载
+参考 [vps-monitor 的部署中心主机流程](https://github.com/QiuXiaoye1112/vps-monitor#部署中心主机)，在 Debian/Ubuntu 主机上执行：
 
 ```bash
 git clone https://github.com/QiuXiaoye1112/imgdrop.git
 cd imgdrop
-```
-
-### 2. 安装并启动
-
-```bash
 sudo ./install.sh
 ```
 
-安装脚本会自动：
+安装脚本会创建 `/srv/img/venv`，安装 FastAPI、Uvicorn、Pillow 和 SQLite 业务层，交互式初始化用户名/密码，并注册：
 
-- 安装 Python、`cwebp` 和 OpenSSL；
-- 创建无终端登录权限的 `imgdrop` 服务账号；
-- 交互式初始化用户名和密码；
-- 部署网页、Python API、systemd 服务、密码管理命令和容量检查定时器；
-- 启动 `imgdrop-web.service`。
+- `imgdrop-web.service`：主服务，默认监听 `0.0.0.0:18080`；
+- `imgdrop-cleanup.timer`：每小时清理已到期的自动删除图片。
 
-### 3. 修改密码
-
-```bash
-sudo imgdrop-password
-```
-
-命令会隐藏输入新密码，保存后自动重启服务。网页中的“设置”也可以修改密码。
-
-### 4. 放行端口
-
-在云服务器安全组和系统防火墙放行 TCP `18080`。例如使用 UFW：
-
-```bash
-sudo ufw allow 18080/tcp
-```
-
-### 5. 访问
-
-浏览器打开：
+没有域名时直接访问：
 
 ```text
 http://服务器公网IP:18080
 ```
 
-使用安装时设置的用户名和密码登录。
-
-没有域名时，直接使用公网 IP 即可。域名只在你配置 Nginx 等反向代理时使用，不参与主服务安装。
+域名和 HTTPS 不参与主服务安装；需要反向代理时请看 [`nginx.md`](nginx.md)。仓库里的 Nginx 文件只是参考模板，安装脚本不会安装或覆盖 Nginx。
 
 ## 自定义监听
 
-默认是 `0.0.0.0:18080`。也可以指定监听地址和端口：
-
 ```bash
-sudo ./install.sh --bind 0.0.0.0 --port 28080
+sudo ./install.sh --bind 0.0.0.0 --port 18080
 ```
 
-如果只让本机反向代理访问：
+升级时直接重复执行安装命令。脚本会保留已有的监听参数、`IMG_SESSION_SECRET`、用户名、密码、SQLite 数据库和全部图片；不会清空 `/srv/img/files` 或 `/srv/img/app/state`。
+
+## 账号
+
+网页右上角账户菜单可以修改用户名或密码。修改后当前会话会退出。忘记密码时可以使用：
 
 ```bash
-sudo ./install.sh --bind 127.0.0.1 --port 18080
+sudo imgdrop-password
 ```
 
-主服务会根据请求的 `Host` 和 `X-Forwarded-Proto` 自动生成图片链接，因此不需要 `--domain` 或 `--public-url`。
+该命令只替换密码哈希，不修改用户名、会话密钥、图片和数据库。
+
+## 目录与数据
+
+```text
+/srv/img/files/YYYY/MM/随机文件名
+/srv/img/app/state/username
+/srv/img/app/state/password.hash
+/srv/img/app/state/imgdrop.sqlite3
+/srv/img/web
+/srv/img/venv
+```
+
+首次启动或升级会运行幂等迁移，把已有图片补录到 SQLite；已有文件路径和公开 URL 不变。需要手动重跑时：
+
+```bash
+sudo -u imgdrop env PYTHONPATH=/srv/img/app/src /srv/img/venv/bin/python \
+  -m imgdrop.services.migration --reconcile
+```
+
+## 配置
+
+环境文件是 `/etc/imgdrop-web.env`。主要选项：
+
+```text
+IMG_BIND=0.0.0.0
+IMG_PORT=18080
+IMG_TRUST_PROXY=0
+IMG_COOKIE_SECURE=auto
+```
+
+使用 Nginx HTTPS 反代时，将 `IMG_TRUST_PROXY=1`，并保留 `Host`、`X-Forwarded-Host`、`X-Forwarded-Proto` 代理头。直接 HTTP IP 访问保持 `IMG_COOKIE_SECURE=auto` 即可。
 
 ## 服务管理
 
 ```bash
-systemctl status imgdrop-web
-systemctl restart imgdrop-web
-journalctl -u imgdrop-web -f
+sudo systemctl status imgdrop-web
+sudo systemctl restart imgdrop-web
+sudo journalctl -u imgdrop-web -f
+sudo systemctl status imgdrop-cleanup.timer
 ```
 
-## 更新
+## 当前边界
 
-```bash
-git pull
-sudo ./install.sh
-```
+- JPG/JPEG/PNG 可按设置转换 WebP；WebP、GIF、AVIF 默认保留输入格式；GIF 不加水印。
+- 单张最大 10 MiB，一次最多 20 张，容量默认 3 GiB，像素上限默认 1 亿像素。
+- 自动删除只影响开启后新上传的图片；手动删除不可恢复。
+- AVIF 在不同 Pillow 构建中的解码支持不同，服务会校验 AVIF 容器并保留原始字节；因此不会对 AVIF 做水印或重新编码。
 
-如果安装时使用了自定义地址或端口，更新时重复传入相同的 `--bind` 和 `--port` 参数。
-
-## 目录
-
-- 图片：`/srv/img/files/YYYY/MM/随机文件名.webp`
-- 网页：`/srv/img/web`
-- 后端：`/srv/img/app/server.py`
-- 账号状态：`/srv/img/app/state`
-- 密码命令：`/usr/local/sbin/imgdrop-password`
-- systemd：`imgdrop-web.service`
-- 容量检查：`img-quota-check.timer`
-
-网页上传不需要 SFTP 或图床 SSH 密钥；SSH 密钥只用于服务器管理。Git 仓库不包含图片、密码和密钥。
+本仓库只负责本地代码、安装脚本和服务模板；不会自动部署、提交或推送。

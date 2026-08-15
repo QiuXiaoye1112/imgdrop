@@ -1,7 +1,0 @@
-[Unit]
-Description=Check img.ethantechie.top image quota thresholds
-After=local-fs.target
-
-[Service]
-Type=oneshot
-ExecStart=/usr/local/sbin/img-quota-check

@@ -7,3 +7,4 @@ state/
 outputs/ImgDropWeb/state/
 __pycache__/
 *.pyc
+.venv/

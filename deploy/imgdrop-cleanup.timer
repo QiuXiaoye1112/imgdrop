@@ -1,0 +1,10 @@
+[Unit]
+Description=Run ImgDrop automatic cleanup hourly
+
+[Timer]
+OnCalendar=hourly
+Persistent=true
+Unit=imgdrop-cleanup.service
+
+[Install]
+WantedBy=timers.target
