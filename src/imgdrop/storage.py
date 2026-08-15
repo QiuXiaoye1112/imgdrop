@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import errno
 import mimetypes
 import os
 import re
@@ -105,7 +106,24 @@ def mime_for(extension: str) -> str:
 
 def atomic_move(source: Path, destination: Path) -> None:
     destination.parent.mkdir(parents=True, exist_ok=True)
-    os.replace(source, destination)
+    try:
+        os.replace(source, destination)
+        return
+    except OSError as exc:
+        if exc.errno != errno.EXDEV:
+            raise
+
+    # /tmp and the configured image directory can be different mounts.
+    # Copy to a temporary file beside the destination, then replace it so
+    # readers never observe a partially written image.
+    temporary = destination.with_name(f".{destination.name}.{uuid.uuid4().hex}.tmp")
+    try:
+        shutil.copyfile(source, temporary)
+        os.replace(temporary, destination)
+        source.unlink()
+    except Exception:
+        temporary.unlink(missing_ok=True)
+        raise
 
 
 def remove_file(relative: str) -> None:
