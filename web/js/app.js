@@ -360,7 +360,7 @@ async function moveImagesV2(ids, folderId) {
 function openMoveModal(ids) {
   state.moveIds = ids; const choices = $("moveChoices"); choices.replaceChildren();
   const addChoice = (id, name, checked) => { const label = document.createElement("label"); label.className = "folder-choice"; const input = document.createElement("input"); input.type = "radio"; input.name = "moveFolder"; input.value = id || ""; input.checked = checked; const text = document.createElement("span"); text.textContent = name; label.append(input, text); choices.append(label); };
-  addChoice(null, "未分类", !state.currentFolder); for (const folder of state.folders) { if (folder.id !== state.currentFolder) addChoice(folder.id, folder.name, false); }
+  if (state.currentFolder) addChoice(null, "未分类", false); for (const folder of state.folders) { if (folder.id !== state.currentFolder) addChoice(folder.id, folder.name, false); }
   $("moveError").textContent = ""; $("moveModal").classList.remove("hidden"); choices.querySelector("input:checked")?.focus();
 }
 function openFolderEditor(folder = null) {
