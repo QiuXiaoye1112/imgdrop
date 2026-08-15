@@ -22,8 +22,8 @@ async function api(path, options = {}) {
   return data;
 }
 function showLogin(message = "") { document.body.classList.remove("auth-checking"); setVisible("appView", false); setVisible("loginView", true); closeModals(); $("loginPassword").value = ""; if (message) $("loginError").textContent = message; }
-function showApp(me) { document.body.classList.remove("auth-checking"); setVisible("loginView", false); setVisible("appView", true); state.username = me.username; state.csrf = me.csrf; $("loginError").textContent = ""; updateUsage(me.usage); $("menuUsername").textContent = me.username; $("navCount").textContent = me.image_count || 0; }
-function updateUsage(usage = {}) { const used = Number(usage.bytes || 0); const cap = Number(usage.capacity || 3 * 1024 ** 3); $("usageText").textContent = `${formatBytes(used)} / ${formatBytes(cap)}`; $("usageBar").style.setProperty("--usage", `${cap ? Math.min(100, used / cap * 100) : 0}%`); if (usage.count != null) $("navCount").textContent = usage.count; }
+function showApp(me) { document.body.classList.remove("auth-checking"); setVisible("loginView", false); setVisible("appView", true); state.username = me.username; state.csrf = me.csrf; $("loginError").textContent = ""; updateUsage(me.usage); $("menuUsername").textContent = me.username; }
+function updateUsage(usage = {}) { const used = Number(usage.bytes || 0); const cap = Number(usage.capacity || 3 * 1024 ** 3); $("usageText").textContent = `${formatBytes(used)} / ${formatBytes(cap)}`; $("usageBar").style.setProperty("--usage", `${cap ? Math.min(100, used / cap * 100) : 0}%`); }
 async function copyValue(value, label = "链接") {
   let fallback;
   try {
