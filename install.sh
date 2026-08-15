@@ -155,6 +155,7 @@ EOF
 chmod 600 "$ENV_FILE"
 
 install -o root -g root -m 0644 "$APP_SRC/imgdrop-web.service" "$SERVICE_FILE"
+install -o root -g root -m 0755 "$SCRIPT_DIR/imgdrop-password.sh" /usr/local/sbin/imgdrop-password
 install -o root -g root -m 0755 "$QUOTA_SRC/img-quota-check.sh" /usr/local/sbin/img-quota-check
 install -o root -g root -m 0644 "$QUOTA_SRC/img-quota-check.service" /etc/systemd/system/img-quota-check.service
 install -o root -g root -m 0644 "$QUOTA_SRC/img-quota-check.timer" /etc/systemd/system/img-quota-check.timer

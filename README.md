@@ -25,13 +25,19 @@ sudo ./install.sh
 
 - 安装 Python、`cwebp` 和 OpenSSL；
 - 创建无终端登录权限的 `imgdrop` 服务账号；
-- 初始化用户名和密码；
-- 部署网页、Python API、systemd 服务和容量检查定时器；
+- 交互式初始化用户名和密码；
+- 部署网页、Python API、systemd 服务、密码管理命令和容量检查定时器；
 - 启动 `imgdrop-web.service`。
 
-首次运行会交互式询问初始用户名和密码。
+### 3. 修改密码
 
-### 3. 放行端口
+```bash
+sudo imgdrop-password
+```
+
+命令会隐藏输入新密码，保存后自动重启服务。网页中的“设置”也可以修改密码。
+
+### 4. 放行端口
 
 在云服务器安全组和系统防火墙放行 TCP `18080`。例如使用 UFW：
 
@@ -39,7 +45,7 @@ sudo ./install.sh
 sudo ufw allow 18080/tcp
 ```
 
-### 4. 访问
+### 5. 访问
 
 浏览器打开：
 
@@ -90,6 +96,7 @@ sudo ./install.sh
 - 网页：`/srv/img/web`
 - 后端：`/srv/img/app/server.py`
 - 账号状态：`/srv/img/app/state`
+- 密码命令：`/usr/local/sbin/imgdrop-password`
 - systemd：`imgdrop-web.service`
 - 容量检查：`img-quota-check.timer`
 
