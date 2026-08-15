@@ -241,22 +241,26 @@ function restoreHistoryThumbs() {
     if (image && src && image.getAttribute("src") !== src) image.src = src;
   });
 }
+function historyLoadingNode() { return Object.assign(document.createElement("div"), { className:"empty", textContent:"正在读取历史记录…" }); }
+function showHistoryLoading() { $("historyGrid").replaceChildren(historyLoadingNode()); }
 function setRoute() {
   const route = location.hash.replace(/^#\//, "") || "upload"; const nextFolder = historyFolderFromRoute();
   const history = route === "history" || nextFolder !== null;
   if (history && state.currentFolder !== nextFolder) state.page = 1;
+  const routeViewChanged = history && state.historyLoaded && state.historyViewKey !== historyViewKey(nextFolder, state.page);
   state.currentFolder = history ? nextFolder : null;
+  if (routeViewChanged) { state.historyRequest += 1; showHistoryLoading(); }
   setVisible("uploadView", !history); setVisible("historyView", history);
   document.querySelectorAll("[data-route]").forEach((node) => node.classList.toggle("active", node.dataset.route === (history ? "history" : "upload")));
   if (history) {
     setVisible("processingPanel", false); $("processingButton").setAttribute("aria-expanded", "false"); updateHistoryHeader();
     loadFolders().then(() => {
       if (state.currentFolder && !folderById(state.currentFolder)) { showToast("分类已被删除，已返回未分类"); location.hash = "#/history"; return; }
-      if (!state.historyLoaded || state.historyDirty || state.historyViewKey !== historyViewKey()) loadHistory(true, state.page); else restoreHistoryThumbs();
+      if (!state.historyLoaded || state.historyDirty || state.historyViewKey !== historyViewKey()) loadHistory(true, state.page, routeViewChanged); else restoreHistoryThumbs();
     }).catch((error) => {
       $("historySummary").textContent = "读取分类失败";
       $("folderGrid").replaceChildren(Object.assign(document.createElement("div"), { className:"empty", textContent:"读取失败：" + error.message }));
-      if (!state.historyLoaded || state.historyDirty || state.historyViewKey !== historyViewKey()) loadHistory(true, state.page); else restoreHistoryThumbs();
+      if (!state.historyLoaded || state.historyDirty || state.historyViewKey !== historyViewKey()) loadHistory(true, state.page, routeViewChanged); else restoreHistoryThumbs();
     });
   }
 }
@@ -290,8 +294,8 @@ function updateHistorySelection() {
   $("selectionLabel").textContent = selected ? `已选择 ${selected} 张` : "选择当前页";
   $("moveSelectedButton").disabled = selected === 0; $("batchDeleteButton").disabled = selected === 0;
 }
-async function loadHistory(updateRoute = true, requestedPage = state.page) {
-  return loadHistoryV2(updateRoute, requestedPage);
+async function loadHistory(updateRoute = true, requestedPage = state.page, replaceStale = false) {
+  return loadHistoryV2(updateRoute, requestedPage, replaceStale);
 }
 function selectedIds() { return Array.from(document.querySelectorAll(".history-select:checked")).map((node) => node.dataset.id); }
 function imageMoreMenuV2(item, name) {
@@ -313,13 +317,11 @@ function historyCardV2(item) {
   const selector = copySelector(item, "history-actions", [["直链","direct"],["MD","markdown"],["HTML","html"]]); body.append(meta, selector.value); top.append(body); card.append(top);
   selector.actions.append(imageMoreMenuV2(item, name)); card.append(selector.actions); return card;
 }
-async function loadHistoryV2(updateRoute = true, requestedPage = state.page) {
+async function loadHistoryV2(updateRoute = true, requestedPage = state.page, replaceStale = false) {
   if (updateRoute && !isHistoryRoute()) return;
   const requestId = ++state.historyRequest; const firstLoad = !state.historyLoaded; const grid = $("historyGrid"); state.historyDirty = true; grid.setAttribute("aria-busy", "true");
   $("refreshButton").disabled = true; $("selectAll").disabled = true; $("moveSelectedButton").disabled = true; $("batchDeleteButton").disabled = true;
-  if (firstLoad) {
-    grid.replaceChildren(Object.assign(document.createElement("div"), { className:"empty", textContent:"正在读取历史记录…" }));
-  }
+  if (firstLoad || replaceStale) grid.replaceChildren(historyLoadingNode());
   try {
     const folderParam = state.currentFolder || "unfiled";
     const payload = await api("/api/images?page=" + Math.max(1, requestedPage) + "&page_size=40&folder=" + encodeURIComponent(folderParam));
@@ -333,7 +335,7 @@ async function loadHistoryV2(updateRoute = true, requestedPage = state.page) {
     $("selectAll").checked = false; $("selectAll").indeterminate = false; $("selectAll").disabled = state.history.length === 0; updateHistorySelection();
   } catch (error) {
     if (requestId !== state.historyRequest) return;
-    if (!state.historyLoaded) {
+    if (!state.historyLoaded || replaceStale) {
       state.history = []; $("historySummary").textContent = "读取历史记录失败"; grid.replaceChildren(Object.assign(document.createElement("div"), { className:"empty", textContent:"读取失败：" + error.message })); updateHistorySelection();
     } else {
       showToast("刷新失败：" + error.message);
@@ -405,7 +407,7 @@ $("processingForm").addEventListener("submit", saveSettings); $("webpQuality").a
 for (const id of ["convertWebp", "watermarkEnabled", "autoDeleteEnabled"]) $(id).addEventListener("change", syncSettingsControls);
 $("chooseButton").addEventListener("click", () => { if (!state.uploading) $("fileInput").click(); }); $("fileInput").addEventListener("change", () => { addFiles($("fileInput").files); $("fileInput").value = ""; }); $("clearQueueButton").addEventListener("click", () => { if (state.uploading) return; state.queue.forEach((item) => URL.revokeObjectURL(item.preview)); state.queue = []; renderQueue(); setStatus(""); }); $("uploadButton").addEventListener("click", uploadAll);
 const drop = $("dropZone"); ["dragenter","dragover"].forEach((eventName) => drop.addEventListener(eventName, (event) => { event.preventDefault(); if (!state.uploading) drop.classList.add("dragover"); })); ["dragleave","drop"].forEach((eventName) => drop.addEventListener(eventName, (event) => { event.preventDefault(); drop.classList.remove("dragover"); if (eventName === "drop") addFiles(event.dataTransfer.files); })); drop.addEventListener("click", (event) => { if (!state.uploading && !event.target.closest("button")) $("fileInput").click(); }); drop.addEventListener("keydown", (event) => { if (!state.uploading && (event.key === "Enter" || event.key === " ") && event.target === drop) { event.preventDefault(); $("fileInput").click(); } }); document.addEventListener("paste", (event) => { const files = event.clipboardData?.files; if (files?.length) addFiles(files); });
-$("refreshButton").addEventListener("click", () => loadHistory(true, state.page)); $("prevPage").addEventListener("click", () => { if (state.page > 1) loadHistory(true, state.page - 1); }); $("nextPage").addEventListener("click", () => { if (state.page < state.pageCount) loadHistory(true, state.page + 1); }); $("selectAll").addEventListener("change", (event) => { document.querySelectorAll(".history-select").forEach((node) => { node.checked = event.target.checked; }); updateHistorySelection(); }); $("batchDeleteButton").addEventListener("click", () => { const ids = selectedIds(); if (ids.length) deleteImages(ids, `${ids.length} 张图片`); else showToast("请先选择图片"); });
+$("refreshButton").addEventListener("click", () => loadHistory(true, state.page)); $("prevPage").addEventListener("click", () => { if (state.page > 1) loadHistory(true, state.page - 1, true); }); $("nextPage").addEventListener("click", () => { if (state.page < state.pageCount) loadHistory(true, state.page + 1, true); }); $("selectAll").addEventListener("change", (event) => { document.querySelectorAll(".history-select").forEach((node) => { node.checked = event.target.checked; }); updateHistorySelection(); }); $("batchDeleteButton").addEventListener("click", () => { const ids = selectedIds(); if (ids.length) deleteImages(ids, `${ids.length} 张图片`); else showToast("请先选择图片"); });
 document.querySelectorAll(".modal-close").forEach((node) => node.addEventListener("click", closeModals)); $("cancelConfirm").addEventListener("click", () => finishConfirm(false)); $("acceptConfirm").addEventListener("click", () => finishConfirm(true)); document.querySelectorAll(".modal").forEach((node) => node.addEventListener("click", (event) => { if (event.target === node) { if (node.id === "confirmModal") finishConfirm(false); else closeModals(); } })); document.addEventListener("keydown", (event) => { if (event.key === "Escape") { if (!$("confirmModal").classList.contains("hidden")) finishConfirm(false); else closeModals(); } }); window.addEventListener("hashchange", setRoute);
 
 (async function init() { try { const me = await api("/api/me"); showApp(me); await loadSettings(); await loadFolders(); setRoute(); } catch (_) { showLogin(); } })();
