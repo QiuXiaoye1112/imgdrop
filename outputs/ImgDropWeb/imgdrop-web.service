@@ -1,0 +1,24 @@
+[Unit]
+Description=ImgDrop authenticated web uploader
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=imgdrop
+Group=imgdrop
+WorkingDirectory=/srv/img/app
+EnvironmentFile=/etc/imgdrop-web.env
+ExecStart=/usr/bin/python3 /srv/img/app/server.py
+Restart=on-failure
+RestartSec=3
+UMask=0022
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/srv/img/files /srv/img/app/state
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+
+[Install]
+WantedBy=multi-user.target

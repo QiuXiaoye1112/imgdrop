@@ -1,0 +1,9 @@
+.DS_Store
+*.log
+*.pem
+*.key
+.env
+state/
+outputs/ImgDropWeb/state/
+__pycache__/
+*.pyc

@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b1020">
+  <link rel="icon" type="image/png" href="/avatar.png">
+  <link rel="apple-touch-icon" href="/avatar.png">
+  <title>ImgDrop · 图片上传</title>
+  <link rel="stylesheet" href="/styles.css?v=20260815-9">
+</head>
+<body class="auth-checking">
+  <div class="background-glow glow-one"></div>
+  <div class="background-glow glow-two"></div>
+  <div id="authLoading" class="auth-loading">正在检查登录状态…</div>
+
+  <div id="loginView" class="auth-layout">
+    <section class="auth-card">
+      <div class="brand-mark"><img src="/avatar.png" alt="ImgDrop"></div>
+      <p class="eyebrow">IMGDROP</p>
+      <h1>登录图床</h1>
+      <p class="muted">登录后上传、管理图片并复制图片链接。</p>
+      <form id="loginForm" class="stack-form">
+        <label>用户名<input id="username" name="username" autocomplete="username" required></label>
+        <label>密码<input id="password" name="password" type="password" autocomplete="current-password" required></label>
+        <button class="primary wide" type="submit">登录</button>
+      </form>
+      <p id="loginError" class="error-text" role="alert"></p>
+    </section>
+  </div>
+
+  <div id="appView" class="app-shell hidden">
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="ImgDrop 首页">
+        <span class="brand-mark small"><img src="/avatar.png" alt=""></span>
+        <span><strong>ImgDrop</strong><small>极简图片图床</small></span>
+      </a>
+      <div class="account-area">
+        <div class="quota-compact" title="在线容量">
+          <span>容量</span>
+          <strong id="quotaText">读取中…</strong>
+          <div class="quota-bar"><i id="quotaBar"></i></div>
+        </div>
+        <button id="settingsButton" class="text-button" type="button">设置</button>
+        <button id="logoutButton" class="text-button">退出登录</button>
+      </div>
+    </header>
+
+    <main class="page-content">
+      <section class="upload-card panel">
+        <div id="dropZone" class="drop-zone" tabindex="0" role="button" aria-label="拖拽图片到这里">
+          <div class="upload-icon">↑</div>
+          <h2>点击或拖拽上传图片</h2>
+          <p>支持 JPG、JPEG、PNG、WebP、GIF、AVIF · 单张最大 10 MB</p>
+          <button id="chooseButton" class="secondary" type="button">选择图片</button>
+          <input id="fileInput" type="file" accept=".jpg,.jpeg,.png,.webp,.gif,.avif,image/*" multiple hidden>
+        </div>
+
+        <div id="queueSection" class="queue-section hidden">
+          <div class="section-heading">
+            <h3>待上传 <span id="queueCount">0</span></h3>
+            <button id="clearButton" class="text-button" type="button">清空</button>
+          </div>
+          <div id="queue" class="queue-list"></div>
+          <div class="upload-actions">
+            <label class="check-row"><input id="convertToggle" type="checkbox" checked><span>JPG / PNG 转 WebP（质量 <b id="qualityValue">85</b>）</span></label>
+            <input id="qualityInput" type="range" min="60" max="100" value="85" aria-label="WebP 质量">
+            <button id="uploadButton" class="primary" type="button">开始上传</button>
+          </div>
+        </div>
+
+        <div id="uploadStatus" class="status-line" role="status"></div>
+      </section>
+
+      <section id="resultSection" class="panel result-panel hidden">
+        <div class="section-heading"><h2>上传完成</h2><button id="copyAllButton" class="secondary" type="button">复制全部链接</button></div>
+        <div id="resultList" class="result-list"></div>
+      </section>
+
+      <section class="panel history-panel">
+        <div class="section-heading">
+          <div><p class="eyebrow">LIBRARY</p><h2>历史上传</h2></div>
+          <button id="refreshButton" class="secondary" type="button">刷新</button>
+        </div>
+        <div id="historyList" class="history-list"><div class="empty-state">正在读取历史记录…</div></div>
+      </section>
+    </main>
+
+    <footer class="footer">ImgDrop · <span id="footerDomain">img.ethantechie.top</span></footer>
+  </div>
+
+  <div id="settingsOverlay" class="modal-overlay hidden" role="presentation">
+    <section class="settings-modal" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+      <div class="section-heading"><div><p class="eyebrow">ACCOUNT</p><h2 id="settingsTitle">账号设置</h2></div><button id="closeSettingsButton" class="close-button" type="button" aria-label="关闭">×</button></div>
+      <h3 class="settings-section-title">修改用户名</h3>
+      <form id="usernameForm" class="inline-form">
+        <label>修改用户名<input id="newUsername" type="text" autocomplete="username" minlength="3" maxlength="32" pattern="[A-Za-z0-9][A-Za-z0-9._-]{2,31}" required></label>
+        <button class="primary" type="submit">修改</button>
+      </form>
+      <p id="usernameError" class="error-text" role="alert"></p>
+      <div class="settings-divider"></div>
+      <h3 class="settings-section-title">修改密码</h3>
+      <form id="passwordForm" class="stack-form">
+        <label>旧密码<input id="oldPassword" type="password" autocomplete="current-password" required></label>
+        <label>新密码<input id="newPassword" type="password" autocomplete="new-password" minlength="12" required></label>
+        <label>确认新密码<input id="confirmPassword" type="password" autocomplete="new-password" minlength="12" required></label>
+        <button class="primary wide" type="submit">修改密码</button>
+      </form>
+      <p class="modal-hint">新密码至少 12 位。修改成功后当前登录会退出。</p>
+      <p id="passwordError" class="error-text" role="alert"></p>
+    </section>
+  </div>
+
+  <div id="deleteOverlay" class="modal-overlay hidden" role="presentation">
+    <section class="confirm-modal" role="dialog" aria-modal="true" aria-labelledby="deleteTitle">
+      <p class="eyebrow">DELETE IMAGE</p>
+      <h2 id="deleteTitle">确定删除这张图片？</h2>
+      <p id="deleteMessage" class="modal-hint">删除后将无法恢复。</p>
+      <div class="modal-actions">
+        <button id="cancelDeleteButton" class="secondary" type="button">取消</button>
+        <button id="confirmDeleteButton" class="danger-button" type="button">确认删除</button>
+      </div>
+    </section>
+  </div>
+
+  <div id="toast" class="toast" role="status"></div>
+  <script src="/app.js?v=20260815-9" defer></script>
+</body>
+</html>
