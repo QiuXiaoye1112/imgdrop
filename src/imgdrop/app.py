@@ -456,6 +456,27 @@ async def healthz():
     return {"ok": True, "version": "2.0.0"}
 
 
+def web_shell() -> FileResponse:
+    index = config.WEB_ROOT / "index.html"
+    if not index.is_file():
+        raise error("页面不存在", status.HTTP_404_NOT_FOUND)
+    return FileResponse(
+        index,
+        media_type="text/html; charset=utf-8",
+        headers={"Cache-Control": "no-store, no-cache, must-revalidate, max-age=0", "Pragma": "no-cache"},
+    )
+
+
+@app.get("/", include_in_schema=False)
+async def web_root():
+    return web_shell()
+
+
+@app.get("/index.html", include_in_schema=False)
+async def web_index():
+    return web_shell()
+
+
 @app.get("/{year}/{month}/{filename}")
 async def public_image(year: str, month: str, filename: str):
     if len(year) != 4 or not year.isdigit() or len(month) != 2 or not month.isdigit():

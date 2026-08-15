@@ -7,8 +7,8 @@
   <link rel="icon" type="image/png" href="/avatar.png">
   <link rel="apple-touch-icon" href="/avatar.png">
   <title>ImgDrop · 图片图床</title>
-  <link rel="stylesheet" href="/css/app.css?v=2">
-  <script src="/js/theme-boot.js?v=2"></script>
+  <link rel="stylesheet" href="/css/app.css?v=15">
+  <script src="/js/theme-boot.js?v=15"></script>
 </head>
 <body class="auth-checking">
   <div class="ambient ambient-one"></div><div class="ambient ambient-two"></div>
@@ -43,7 +43,7 @@
         <div class="usage-mini" title="在线容量"><strong id="usageText">0 B / 3.0 GB</strong><i id="usageBar"></i></div>
         <button id="themeButton" class="icon-button" type="button" aria-label="切换主题">☾</button>
         <details class="account-menu">
-          <summary aria-label="账户菜单"><span class="account-dot">ID</span></summary>
+          <summary aria-label="账户菜单"><span class="account-dot"><img src="/avatar.png" alt=""></span></summary>
           <div class="account-popover">
             <strong id="menuUsername">账户</strong>
             <button id="accountButton" type="button">账号设置</button>
@@ -55,11 +55,11 @@
 
     <main class="content">
       <section id="uploadView" class="view">
-        <div class="view-heading"><div><p class="eyebrow">PRIVATE IMAGE HOST</p><h1>上传图片，马上得到链接</h1><p class="muted">拖拽、粘贴或选择图片。上传成功后可以复制直链、Markdown 或 HTML。</p></div></div>
-        <section class="card upload-card">
+        <div class="view-heading upload-heading"><div><p class="eyebrow">PRIVATE IMAGE HOST</p><h1>上传图片，马上得到链接</h1><p class="muted">拖拽、粘贴或选择图片。上传成功后可以复制直链、Markdown 或 HTML。</p></div></div>
+        <section id="uploadCard" class="card upload-card">
           <div class="card-heading"><div><p class="eyebrow">UPLOAD</p><h2>上传图片</h2></div><button id="processingButton" class="icon-button" type="button" aria-label="打开图片处理设置">⚙</button></div>
           <div id="dropZone" class="drop-zone" tabindex="0" role="button" aria-label="点击或拖拽上传图片">
-            <div class="upload-symbol">↑</div><h2>点击或拖拽上传图片</h2><p>支持 JPG、JPEG、PNG、WebP、GIF、AVIF · 单张最大 10 MB · 一次最多 20 张</p>
+            <div class="upload-symbol folder-symbol" aria-hidden="true"><span></span></div><h2>点击或拖拽上传图片</h2><p>支持 JPG、JPEG、PNG、WebP、GIF、AVIF 等格式 · 单张最大 10 MB</p>
             <button id="chooseButton" class="button secondary" type="button">选择图片</button>
             <input id="fileInput" type="file" accept=".jpg,.jpeg,.png,.webp,.gif,.avif,image/*" multiple hidden>
           </div>
@@ -75,34 +75,48 @@
           <div class="card-heading"><div><p class="eyebrow">PROCESSING</p><h2>图片处理</h2></div><button id="closeProcessingButton" class="icon-button" type="button" aria-label="返回上传">×</button></div>
           <p class="muted">处理在服务器端执行，换电脑也会保持这些设置。</p>
           <form id="processingForm" class="settings-grid">
-            <label class="toggle-row"><input id="convertWebp" type="checkbox"><span><strong>JPG / PNG 转 WebP</strong><small>不改变尺寸，GIF 和 AVIF 保持原格式</small></span></label>
-            <label>WebP 质量 <output id="qualityOutput">85</output><input id="webpQuality" type="range" min="60" max="100"></label>
-            <label class="toggle-row"><input id="stripMetadata" type="checkbox"><span><strong>删除 EXIF 信息</strong><small>移除定位、设备等元数据，并自动处理 EXIF 方向</small></span></label>
-            <label class="toggle-row"><input id="watermarkEnabled" type="checkbox"><span><strong>添加水印</strong><small>静态图片右下角半透明水印，GIF 不添加</small></span></label>
-            <label>水印文字<input id="watermarkText" maxlength="200" placeholder="例如：我的图床"></label>
-            <div class="check-columns"><label class="check-row"><input id="watermarkSite" type="checkbox">追加当前站点</label><label class="check-row"><input id="watermarkUsername" type="checkbox">追加当前用户名</label></div>
-            <label>上传完成后自动复制<select id="autoCopy"><option value="off">关闭</option><option value="direct">图片直链</option><option value="markdown">Markdown</option><option value="html">HTML</option></select></label>
-            <label class="toggle-row"><input id="autoDeleteEnabled" type="checkbox"><span><strong>自动删除</strong><small>仅影响之后上传的图片</small></span></label>
-            <label>保留天数<input id="autoDeleteDays" type="number" min="1" max="365"></label>
-            <button class="button primary" type="submit">保存处理设置</button>
-            <p id="processingError" class="error" role="alert"></p>
+            <fieldset class="setting-group">
+              <legend>格式转换</legend>
+              <label class="toggle-row"><input id="convertWebp" type="checkbox"><span><strong>JPG / PNG 转 WebP</strong><small>不改变尺寸，GIF 和 AVIF 保持原格式</small></span></label>
+              <label class="setting-field">WebP 质量 <output id="qualityOutput">85</output><input id="webpQuality" type="range" min="60" max="100"></label>
+            </fieldset>
+            <fieldset class="setting-group">
+              <legend>隐私信息</legend>
+              <label class="toggle-row"><input id="stripMetadata" type="checkbox"><span><strong>删除 EXIF 信息</strong><small>移除定位、设备等元数据，并自动处理 EXIF 方向</small></span></label>
+              <p class="setting-note">建议保持开启，避免公开图片泄露拍摄位置和设备信息。</p>
+            </fieldset>
+            <fieldset class="setting-group">
+              <legend>图片水印</legend>
+              <label class="toggle-row"><input id="watermarkEnabled" type="checkbox"><span><strong>添加水印</strong><small>静态图片右下角半透明水印，GIF 不添加</small></span></label>
+              <label class="setting-field">水印文字<input id="watermarkText" maxlength="200" placeholder="例如：我的图床"></label>
+              <div class="check-columns"><label class="check-row"><input id="watermarkSite" type="checkbox">追加当前站点</label><label class="check-row"><input id="watermarkUsername" type="checkbox">追加当前用户名</label></div>
+            </fieldset>
+            <fieldset class="setting-group">
+              <legend>上传后操作</legend>
+              <label class="setting-field">自动复制<select id="autoCopy"><option value="off">关闭</option><option value="direct">图片直链</option><option value="markdown">Markdown</option><option value="html">HTML</option></select></label>
+              <div class="retention-row">
+                <label class="toggle-row"><input id="autoDeleteEnabled" type="checkbox"><span><strong>自动删除</strong><small>仅影响之后上传的图片</small></span></label>
+                <label class="setting-field compact-field">保留天数<input id="autoDeleteDays" type="number" min="1" max="365"></label>
+              </div>
+            </fieldset>
+            <div class="settings-footer"><button id="saveProcessingButton" class="button primary" type="submit">保存处理设置</button><p id="processingError" class="error" role="alert"></p></div>
           </form>
         </section>
 
-        <section id="resultSection" class="card result-section hidden"><div class="section-bar"><div><p class="eyebrow">RESULT</p><h2>上传完成</h2></div><button id="copyAllButton" class="button secondary" type="button">复制全部直链</button></div><div id="resultGrid" class="result-grid"></div></section>
+        <section id="resultSection" class="card result-section hidden"><div class="section-bar"><div><p class="eyebrow">RESULT</p><h2>上传完成</h2></div></div><div id="resultGrid" class="result-grid"></div></section>
       </section>
 
       <section id="historyView" class="view hidden">
-        <div class="view-heading compact"><div><p class="eyebrow">LIBRARY</p><h1>历史上传</h1><p id="historySummary" class="muted">正在读取…</p></div><button id="refreshButton" class="button secondary" type="button">刷新</button></div>
-        <section class="card history-card"><div class="history-toolbar"><label class="check-row"><input id="selectAll" type="checkbox">选择当前页</label><div class="toolbar-actions"><button id="batchCopyButton" class="button secondary" type="button">复制选中直链</button><button id="batchDeleteButton" class="button danger" type="button">批量删除</button></div></div><div id="historyGrid" class="history-grid"></div><div class="pagination"><button id="prevPage" class="button secondary" type="button">上一页</button><span id="pageText">1 / 1</span><button id="nextPage" class="button secondary" type="button">下一页</button></div></section>
+        <div class="view-heading compact"><div><p class="eyebrow">LIBRARY</p><h1>历史上传</h1><p id="historySummary" class="muted">正在读取…</p></div><div class="heading-actions"><a class="button secondary" href="#/upload">返回上传</a><button id="refreshButton" class="button secondary" type="button">刷新</button></div></div>
+        <section class="card history-card"><div class="history-toolbar"><label class="check-row"><input id="selectAll" type="checkbox" disabled><span id="selectionLabel">选择当前页</span></label><div class="toolbar-actions"><button id="batchCopyButton" class="button secondary" type="button" disabled>复制选中直链</button><button id="batchDeleteButton" class="button danger" type="button" disabled>批量删除</button></div></div><div id="historyGrid" class="history-grid"></div><div class="pagination"><button id="prevPage" class="button secondary" type="button">上一页</button><span id="pageText">1 / 1</span><button id="nextPage" class="button secondary" type="button">下一页</button></div></section>
       </section>
     </main>
   </div>
 
-  <div id="accountModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="accountTitle"><section class="modal-card"><div class="card-heading"><div><p class="eyebrow">ACCOUNT</p><h2 id="accountTitle">账号设置</h2></div><button class="icon-button modal-close" type="button" aria-label="关闭">×</button></div><form id="usernameForm" class="form-stack"><h3>修改用户名</h3><input id="newUsername" autocomplete="username" required><button class="button secondary" type="submit">修改用户名</button><p id="usernameError" class="error"></p></form><hr><form id="passwordForm" class="form-stack"><h3>修改密码</h3><input id="oldPassword" type="password" autocomplete="current-password" placeholder="旧密码" required><input id="newPassword" type="password" autocomplete="new-password" placeholder="新密码（至少 12 位）" minlength="12" required><input id="confirmPassword" type="password" autocomplete="new-password" placeholder="确认新密码" minlength="12" required><button class="button primary" type="submit">修改密码</button><p id="passwordError" class="error"></p></form></section></div>
+  <div id="accountModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="accountTitle"><section class="modal-card"><div class="card-heading"><div><p class="eyebrow">ACCOUNT</p><h2 id="accountTitle">账号设置</h2></div><button class="icon-button modal-close" type="button" aria-label="关闭">×</button></div><form id="usernameForm" class="form-stack"><h3>修改用户名</h3><input id="newUsername" aria-label="新用户名" autocomplete="username" required><button class="button secondary" type="submit">修改用户名</button><p id="usernameError" class="error"></p></form><hr><form id="passwordForm" class="form-stack"><h3>修改密码</h3><input id="oldPassword" type="password" autocomplete="current-password" placeholder="旧密码" required><input id="newPassword" type="password" autocomplete="new-password" placeholder="新密码（至少 12 位）" minlength="12" required><input id="confirmPassword" type="password" autocomplete="new-password" placeholder="确认新密码" minlength="12" required><button class="button primary" type="submit">修改密码</button><p id="passwordError" class="error"></p></form></section></div>
   <div id="confirmModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="confirmTitle"><section class="modal-card confirm-card"><h2 id="confirmTitle">确定删除？</h2><p id="confirmText" class="muted">删除后将无法恢复。</p><div class="modal-actions"><button id="cancelConfirm" class="button secondary" type="button">取消</button><button id="acceptConfirm" class="button danger" type="button">确认删除</button></div></section></div>
   <div id="previewModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="previewTitle"><section class="modal-card preview-card"><div class="card-heading"><h2 id="previewTitle">图片预览</h2><button class="icon-button modal-close" type="button" aria-label="关闭">×</button></div><img id="previewImage" class="preview-image" alt="图片预览"><div id="previewActions" class="modal-actions"></div></section></div>
   <div id="toast" class="toast" role="status"></div>
-  <script src="/js/app.js?v=2" defer></script>
+  <script src="/js/app.js?v=15" defer></script>
 </body>
 </html>

@@ -100,6 +100,10 @@ def test_static_page_is_served_without_auth():
         response = client.get("/")
         assert response.status_code == 200
         assert "ImgDrop" in response.text
+        assert response.headers["cache-control"].startswith("no-store")
+        index = client.get("/index.html")
+        assert index.status_code == 200
+        assert index.headers["cache-control"].startswith("no-store")
 
 
 def test_wrong_login_is_rejected():
