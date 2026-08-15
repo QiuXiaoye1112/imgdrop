@@ -153,7 +153,8 @@ fi
 PYTHONPATH="$APP_DIR/src" "$VENV_DIR/bin/python" -m imgdrop.services.migration --reconcile
 
 systemctl daemon-reload
-systemctl enable --now imgdrop-web.service
+systemctl enable imgdrop-web.service
+systemctl restart imgdrop-web.service
 systemctl enable --now imgdrop-cleanup.timer
 
 printf '\n安装/升级完成：\n'

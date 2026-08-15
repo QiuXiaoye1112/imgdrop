@@ -48,7 +48,32 @@ async function copyValue(value, label = "链接") {
     fallback?.remove();
   }
 }
-function copyText(item, type = "direct") { return type === "markdown" ? item.markdown : type === "html" ? item.html : item.url; }
+function imageUrl(item) {
+  if (item?.url) return String(item.url);
+  if (item?.path) return new URL(`/${String(item.path).replace(/^\/+/, "")}`, location.origin).href;
+  return "";
+}
+function imageName(item) {
+  return String(item?.name || item?.path?.split("/").pop() || item?.original_name || "图片");
+}
+function imageSize(item) {
+  return Number(item?.size_bytes ?? item?.size ?? 0);
+}
+function imageExtension(item) {
+  const name = imageName(item);
+  return String(item?.extension || `.${name.split(".").pop()}`).replace(/^\./, "").toUpperCase();
+}
+function imageDate(item) {
+  const raw = item?.created_at ?? (item?.mtime ? Number(item.mtime) * 1000 : "");
+  const date = raw ? new Date(raw) : null;
+  return date && !Number.isNaN(date.getTime()) ? date.toLocaleString() : "时间未知";
+}
+function copyText(item, type = "direct") {
+  const url = imageUrl(item);
+  if (type === "markdown") return item?.markdown || (url ? `![图片](${url})` : "");
+  if (type === "html") return item?.html || (url ? `<img src="${url}" alt="图片">` : "");
+  return url;
+}
 function copyLabel(type = "direct") { return type === "markdown" ? "Markdown" : type === "html" ? "HTML" : "图片直链"; }
 function copyItem(item, type = "direct") { return copyValue(copyText(item, type), copyLabel(type)); }
 function copySelector(item, actionsClass, labels) {
@@ -117,7 +142,7 @@ function addFiles(fileList) {
 }
 
 function resultCard(item) {
-  const card = document.createElement("article"); card.className = "result-item"; const top = document.createElement("div"); top.className = "result-top"; top.append(imageThumb(item.url, item.name)); const body = document.createElement("div"); body.className = "history-body"; const selector = copySelector(item, "result-actions", [["直链","direct"],["Markdown","markdown"],["HTML","html"]]); body.append(selector.value); top.append(body); card.append(top, selector.actions); return card;
+  const card = document.createElement("article"); card.className = "result-item"; const top = document.createElement("div"); top.className = "result-top"; top.append(imageThumb(imageUrl(item), imageName(item))); const body = document.createElement("div"); body.className = "history-body"; const selector = copySelector(item, "result-actions", [["直链","direct"],["Markdown","markdown"],["HTML","html"]]); body.append(selector.value); top.append(body); card.append(top, selector.actions); return card;
 }
 function renderResults() { const grid = $("resultGrid"); grid.replaceChildren(...state.results.map(resultCard)); setVisible("resultSection", state.results.length > 0); }
 async function uploadAll() {
@@ -180,7 +205,7 @@ async function saveSettings(event) {
 }
 
 function historyCard(item) {
-  const card = document.createElement("article"); card.className = "history-item"; const check = document.createElement("input"); check.type = "checkbox"; check.className = "history-select"; check.dataset.id = item.id; check.setAttribute("aria-label", `选择 ${item.name}`); check.addEventListener("change", updateHistorySelection); card.append(check); const image = imageThumb(item.url, item.original_name || item.name); image.addEventListener("click", () => openPreview(item)); card.append(image); const top = document.createElement("div"); top.className = "history-top"; const body = document.createElement("div"); body.className = "history-body"; const meta = document.createElement("span"); meta.className = "item-meta"; meta.textContent = `${formatBytes(item.size_bytes)} · ${item.extension.replace(/^\./, "").toUpperCase()} · ${new Date(item.created_at).toLocaleString()}`; const selector = copySelector(item, "history-actions", [["直链","direct"],["MD","markdown"],["HTML","html"]]); body.append(meta, selector.value); top.append(body); card.append(top); const del = button("删除", "button danger small-button"); del.addEventListener("click", () => deleteImages([item.id], `“${item.name}”`)); selector.actions.append(del); card.append(selector.actions); return card;
+  const card = document.createElement("article"); card.className = "history-item"; const name = imageName(item); const check = document.createElement("input"); check.type = "checkbox"; check.className = "history-select"; check.dataset.id = item.id; check.setAttribute("aria-label", `选择 ${name}`); check.addEventListener("change", updateHistorySelection); card.append(check); const image = imageThumb(imageUrl(item), item.original_name || name); image.addEventListener("click", () => openPreview(item)); card.append(image); const top = document.createElement("div"); top.className = "history-top"; const body = document.createElement("div"); body.className = "history-body"; const meta = document.createElement("span"); meta.className = "item-meta"; meta.textContent = `${formatBytes(imageSize(item))} · ${imageExtension(item)} · ${imageDate(item)}`; const selector = copySelector(item, "history-actions", [["直链","direct"],["MD","markdown"],["HTML","html"]]); body.append(meta, selector.value); top.append(body); card.append(top); const del = button("删除", "button danger small-button"); del.addEventListener("click", () => deleteImages([item.id], `“${name}”`)); selector.actions.append(del); card.append(selector.actions); return card;
 }
 function updateHistorySelection() {
   const checks = Array.from(document.querySelectorAll(".history-select")); const selected = checks.filter((node) => node.checked).length;
@@ -195,8 +220,8 @@ async function loadHistory(updateRoute = true, requestedPage = state.page) {
   const loading = document.createElement("div"); loading.className = "empty"; loading.textContent = "正在读取历史记录…"; grid.append(loading);
   try {
     const payload = await api(`/api/images?page=${Math.max(1, requestedPage)}&page_size=40`); if (requestId !== state.historyRequest) return;
-    state.history = payload.files || []; state.page = payload.page; state.pageCount = payload.page_count; state.total = payload.total; updateUsage(payload.usage);
-    $("historySummary").textContent = `${payload.total} 张图片 · 当前页 ${state.page}/${state.pageCount}`; $("pageText").textContent = `${state.page} / ${state.pageCount}`;
+    state.history = Array.isArray(payload.files) ? payload.files : []; state.page = Math.max(1, Number(payload.page) || 1); state.pageCount = Math.max(1, Number(payload.page_count) || 1); state.total = Math.max(state.history.length, Number(payload.total) || 0); updateUsage(payload.usage);
+    $("historySummary").textContent = `${state.total} 张图片 · 当前页 ${state.page}/${state.pageCount}`; $("pageText").textContent = `${state.page} / ${state.pageCount}`;
     grid.replaceChildren(...(state.history.length ? state.history.map(historyCard) : [Object.assign(document.createElement("div"), { className:"empty", textContent:"还没有上传记录" })]));
     $("selectAll").checked = false; $("selectAll").indeterminate = false; $("selectAll").disabled = state.history.length === 0; updateHistorySelection();
   } catch (error) {
