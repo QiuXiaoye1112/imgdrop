@@ -245,11 +245,18 @@ function updateHistoryHeader() {
   $("historyAreaTitle").textContent = inside ? (folder?.name || "分类") : "未分类";
   setVisible("folderSection", !inside);
 }
+function beginHistoryTransition() {
+  const grid = $("historyGrid");
+  grid.setAttribute("aria-busy", "true");
+  $("refreshButton").disabled = true; $("selectAll").disabled = true;
+  $("moveSelectedButton").disabled = true; $("batchCopyButton").disabled = true; $("batchDeleteButton").disabled = true;
+}
 function setRoute() {
   const route = location.hash.replace(/^#\//, "") || "upload"; const nextFolder = historyFolderFromRoute();
   const history = route === "history" || nextFolder !== null;
   if (history && state.currentFolder !== nextFolder) state.page = 1;
   state.currentFolder = history ? nextFolder : null;
+  if (history) beginHistoryTransition();
   setVisible("uploadView", !history); setVisible("historyView", history);
   document.querySelectorAll("[data-route]").forEach((node) => node.classList.toggle("active", node.dataset.route === (history ? "history" : "upload")));
   if (history) {
