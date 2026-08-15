@@ -65,6 +65,7 @@ def test_server_processing_and_paginated_history():
         public = client.get(item["path"])
         assert public.status_code == 200
         assert public.headers["cache-control"].startswith("public, max-age=31536000")
+        assert Path(config.IMG_ROOT / item["path"]).stat().st_mode & 0o004
         page = client.get("/api/images?page=1&page_size=1")
         assert page.status_code == 200
         assert page.json()["page_size"] == 1

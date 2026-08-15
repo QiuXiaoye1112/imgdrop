@@ -133,6 +133,7 @@ def atomic_move(source: Path, destination: Path) -> None:
     destination.parent.mkdir(parents=True, exist_ok=True)
     try:
         os.replace(source, destination)
+        destination.chmod(0o644)
         return
     except OSError as exc:
         if exc.errno != errno.EXDEV:
@@ -145,6 +146,7 @@ def atomic_move(source: Path, destination: Path) -> None:
     try:
         shutil.copyfile(source, temporary)
         os.replace(temporary, destination)
+        destination.chmod(0o644)
         source.unlink()
     except Exception:
         temporary.unlink(missing_ok=True)
