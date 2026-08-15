@@ -61,6 +61,8 @@ sudo -u imgdrop env PYTHONPATH=/srv/img/app/src /srv/img/venv/bin/python \
   -m imgdrop.services.migration --reconcile
 ```
 
+分类是 SQLite 中的逻辑分类，不会创建真实图片目录，也不会移动或重命名图片文件。历史页面可以新建、重命名、删除分类，以及批量移动图片；删除分类只会把图片恢复到未分类，图片文件和公开 URL 不变。上传页面的“上传到”选择框也支持指定分类。
+
 ## 配置
 
 环境文件是 `/etc/imgdrop-web.env`。主要选项：
@@ -73,6 +75,8 @@ IMG_COOKIE_SECURE=auto
 ```
 
 使用 Nginx HTTPS 反代时，将 `IMG_TRUST_PROXY=1`，并保留 `Host`、`X-Forwarded-Host`、`X-Forwarded-Proto` 代理头。直接 HTTP IP 访问保持 `IMG_COOKIE_SECURE=auto` 即可。
+
+批量上传请求还受 `IMG_MAX_REQUEST_BYTES` 限制，默认覆盖 20 张 × 10 MiB 图片及 multipart 边界；已有环境中的容量、单张大小、批量数量、像素上限和会话时间会在升级时保留。
 
 ## 服务管理
 
@@ -87,7 +91,7 @@ sudo systemctl status imgdrop-cleanup.timer
 
 - JPG/JPEG/PNG 可按设置转换 WebP；WebP、GIF、AVIF 默认保留输入格式；GIF 不加水印。
 - 单张最大 10 MiB，一次最多 20 张，容量默认 3 GiB，像素上限默认 1 亿像素。
-- 自动删除只影响开启后新上传的图片；手动删除不可恢复。
+- 自动删除设置关闭后不会取消已经写入 `delete_at` 的排期；手动删除不可恢复。
 - AVIF 在不同 Pillow 构建中的解码支持不同，服务会校验 AVIF 容器并保留原始字节；因此不会对 AVIF 做水印或重新编码。
 
 本仓库只负责本地代码、安装脚本和服务模板；不会自动部署、提交或推送。

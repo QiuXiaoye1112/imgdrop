@@ -94,9 +94,27 @@ def new_destination(extension: str) -> tuple[str, Path]:
 
 
 def temporary_file(prefix: str = "imgdrop-") -> Path:
-    handle, path = tempfile.mkstemp(prefix=prefix, suffix=".tmp")
+    temporary_root = config.IMG_ROOT / ".tmp"
+    temporary_root.mkdir(parents=True, exist_ok=True)
+    handle, path = tempfile.mkstemp(prefix=prefix, suffix=".tmp", dir=temporary_root)
     os.close(handle)
     return Path(path)
+
+
+def cleanup_temporary_files() -> int:
+    temporary_root = config.IMG_ROOT / ".tmp"
+    if not temporary_root.is_dir():
+        return 0
+    removed = 0
+    for path in temporary_root.iterdir():
+        if not path.is_file():
+            continue
+        try:
+            path.unlink()
+            removed += 1
+        except OSError:
+            pass
+    return removed
 
 
 def sha256_file(path: Path) -> str:

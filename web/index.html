@@ -7,7 +7,7 @@
   <link rel="icon" type="image/png" href="/avatar.png">
   <link rel="apple-touch-icon" href="/avatar.png">
   <title>ImgDrop · 图片图床</title>
-  <link rel="stylesheet" href="/css/app.css?v=19">
+  <link rel="stylesheet" href="/css/app.css?v=20">
   <script src="/js/theme-boot.js?v=16"></script>
 </head>
 <body class="auth-checking">
@@ -66,7 +66,7 @@
           <div id="queueSection" class="queue-section hidden">
             <div class="section-bar"><h3>待上传 <b id="queueCount">0</b></h3><button id="clearQueueButton" class="link-button" type="button">清空</button></div>
             <div id="queueGrid" class="queue-grid"></div>
-            <div class="queue-footer"><span id="queueHint" class="muted">服务器将按当前处理设置处理图片。</span><button id="uploadButton" class="button primary" type="button">开始上传</button></div>
+          <div class="queue-footer"><div class="queue-options"><span id="queueHint" class="muted">服务器将按当前处理设置处理图片。</span><label class="folder-picker">上传到<select id="uploadFolder"><option value="">未分类</option></select></label></div><button id="uploadButton" class="button primary" type="button">开始上传</button></div>
           </div>
           <p id="uploadStatus" class="status" role="status"></p>
         </section>
@@ -107,16 +107,19 @@
       </section>
 
       <section id="historyView" class="view hidden">
-        <div class="view-heading compact"><div><p class="eyebrow">LIBRARY</p><h1>历史上传</h1><p id="historySummary" class="muted">正在读取…</p></div><div class="heading-actions"><a class="button secondary" href="#/upload">返回上传</a><button id="refreshButton" class="button secondary" type="button">刷新</button></div></div>
-        <section class="card history-card"><div class="history-toolbar"><label class="check-row"><input id="selectAll" type="checkbox" disabled><span id="selectionLabel">选择当前页</span></label><div class="toolbar-actions"><button id="batchCopyButton" class="button secondary" type="button" disabled>复制选中直链</button><button id="batchDeleteButton" class="button danger" type="button" disabled>批量删除</button></div></div><div id="historyGrid" class="history-grid"></div><div class="pagination"><button id="prevPage" class="button secondary" type="button">上一页</button><span id="pageText">1 / 1</span><button id="nextPage" class="button secondary" type="button">下一页</button></div></section>
+        <div class="view-heading compact"><div><p class="eyebrow">LIBRARY</p><h1 id="historyTitle">历史上传</h1><p id="historySummary" class="muted">正在读取…</p></div><div class="heading-actions"><a id="historyBackButton" class="button secondary" href="#/upload">返回上传</a><button id="newFolderButton" class="button secondary" type="button">＋ 新建分类</button><button id="refreshButton" class="button secondary" type="button">刷新</button></div></div>
+        <section id="folderSection" class="card folder-section"><div class="section-bar"><div><p class="eyebrow">FOLDERS</p><h2>分类</h2></div><span id="folderCount" class="muted"></span></div><div id="folderGrid" class="folder-grid"></div></section>
+        <section class="card history-card"><div class="section-bar history-area-heading"><h2 id="historyAreaTitle">未分类</h2></div><div class="history-toolbar"><label class="check-row"><input id="selectAll" type="checkbox" disabled><span id="selectionLabel">选择当前页</span></label><div class="toolbar-actions"><button id="moveSelectedButton" class="button secondary" type="button" disabled>移动到</button><button id="batchCopyButton" class="button secondary" type="button" disabled>复制选中直链</button><button id="batchDeleteButton" class="button danger" type="button" disabled>批量删除</button></div></div><div id="historyGrid" class="history-grid"></div><div class="pagination"><button id="prevPage" class="button secondary" type="button">上一页</button><span id="pageText">1 / 1</span><button id="nextPage" class="button secondary" type="button">下一页</button></div></section>
       </section>
     </main>
   </div>
 
   <div id="accountModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="accountTitle"><section class="modal-card"><div class="card-heading"><div><p class="eyebrow">ACCOUNT</p><h2 id="accountTitle">账号设置</h2></div><button class="icon-button modal-close" type="button" aria-label="关闭">×</button></div><form id="usernameForm" class="form-stack"><h3>修改用户名</h3><input id="newUsername" aria-label="新用户名" autocomplete="username" required><button class="button secondary" type="submit">修改用户名</button><p id="usernameError" class="error"></p></form><hr><form id="passwordForm" class="form-stack"><h3>修改密码</h3><input id="oldPassword" type="password" autocomplete="current-password" placeholder="旧密码" required><input id="newPassword" type="password" autocomplete="new-password" placeholder="新密码（至少 12 位）" minlength="12" required><input id="confirmPassword" type="password" autocomplete="new-password" placeholder="确认新密码" minlength="12" required><button class="button primary" type="submit">修改密码</button><p id="passwordError" class="error"></p></form></section></div>
+  <div id="folderEditorModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="folderEditorTitle"><section class="modal-card compact-modal"><div class="card-heading"><div><p class="eyebrow">FOLDER</p><h2 id="folderEditorTitle">新建分类</h2></div><button class="icon-button modal-close" type="button" aria-label="关闭">×</button></div><form id="folderForm" class="form-stack"><label>分类名称<input id="folderName" maxlength="50" required></label><button id="folderSubmitButton" class="button primary" type="submit">保存分类</button><p id="folderError" class="error"></p></form></section></div>
+  <div id="moveModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="moveTitle"><section class="modal-card compact-modal"><div class="card-heading"><div><p class="eyebrow">FOLDER</p><h2 id="moveTitle">移动到分类</h2></div><button class="icon-button modal-close" type="button" aria-label="关闭">×</button></div><div id="moveChoices" class="folder-choices"></div><div class="modal-actions"><button id="cancelMove" class="button secondary" type="button">取消</button><button id="acceptMove" class="button primary" type="button">确认移动</button></div><p id="moveError" class="error"></p></section></div>
   <div id="confirmModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="confirmTitle"><section class="modal-card confirm-card"><h2 id="confirmTitle">确定删除？</h2><p id="confirmText" class="muted">删除后将无法恢复。</p><div class="modal-actions"><button id="cancelConfirm" class="button secondary" type="button">取消</button><button id="acceptConfirm" class="button danger" type="button">确认删除</button></div></section></div>
   <div id="previewModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="previewTitle"><section class="modal-card preview-card"><div class="card-heading"><h2 id="previewTitle">图片预览</h2><button class="icon-button modal-close" type="button" aria-label="关闭">×</button></div><img id="previewImage" class="preview-image" alt="图片预览"><div id="previewActions" class="modal-actions"></div></section></div>
   <div id="toast" class="toast" role="status"></div>
-  <script src="/js/app.js?v=17" defer></script>
+  <script src="/js/app.js?v=18" defer></script>
 </body>
 </html>

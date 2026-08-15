@@ -70,6 +70,7 @@ def test_server_processing_and_paginated_history():
         assert page.json()["page_size"] == 1
         assert page.json()["total"] >= 1
         assert page.json()["files"][0]["width"] == 32
+        assert page.json()["files"][0]["folder_id"] is None
 
 
 def test_upload_survives_cross_filesystem_move(monkeypatch):
@@ -191,6 +192,23 @@ def test_upload_file_count_limit():
         files = [("files", (f"{index}.png", b"x", "image/png")) for index in range(21)]
         response = client.post("/api/upload", headers={"X-CSRF-Token": csrf}, files=files)
         assert response.status_code == 400
+
+
+def test_unauthenticated_oversized_upload_is_rejected_before_staging():
+    temporary_root = config.IMG_ROOT / ".tmp"
+    for path in temporary_root.glob("*"):
+        path.unlink(missing_ok=True)
+    with TestClient(app, base_url="https://images.example.test") as client:
+        response = client.post(
+            "/api/upload",
+            headers={
+                "Content-Type": "multipart/form-data; boundary=imgdrop",
+                "Content-Length": str(config.MAX_REQUEST_BYTES + 1),
+            },
+            content=b"",
+        )
+    assert response.status_code == 401
+    assert not list(temporary_root.glob("*"))
 
 
 def test_path_traversal_is_rejected():

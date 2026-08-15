@@ -21,10 +21,17 @@ CREATE TABLE IF NOT EXISTS images (
     height INTEGER NOT NULL DEFAULT 0,
     sha256 TEXT NOT NULL,
     created_at TEXT NOT NULL,
-    delete_at TEXT
+    delete_at TEXT,
+    folder_id TEXT REFERENCES folders(id) ON DELETE SET NULL
 );
 CREATE INDEX IF NOT EXISTS idx_images_created_at ON images(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_images_delete_at ON images(delete_at);
+CREATE TABLE IF NOT EXISTS folders (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL COLLATE NOCASE UNIQUE,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS settings (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     convert_webp INTEGER NOT NULL DEFAULT 1,
@@ -74,6 +81,14 @@ def connect(path: Path | None = None) -> sqlite3.Connection:
 def init_db(path: Path | None = None) -> None:
     with connect(path) as connection:
         connection.executescript(SCHEMA)
+        columns = {row[1] for row in connection.execute("PRAGMA table_info(images)")}
+        if "folder_id" not in columns:
+            connection.execute(
+                "ALTER TABLE images ADD COLUMN folder_id TEXT REFERENCES folders(id) ON DELETE SET NULL"
+            )
+        connection.execute(
+            "CREATE INDEX IF NOT EXISTS idx_images_folder_created ON images(folder_id, created_at DESC)"
+        )
         connection.execute(
             """INSERT OR IGNORE INTO settings
                (id, convert_webp, webp_quality, strip_metadata,
@@ -157,7 +172,18 @@ def image_row(row: sqlite3.Row, public_base_url: str) -> dict:
         "sha256": row["sha256"],
         "created_at": row["created_at"],
         "delete_at": row["delete_at"],
+        "folder_id": row["folder_id"],
         "url": url,
         "markdown": f"![图片]({url})",
         "html": f'<img src="{url}" alt="图片">',
+    }
+
+
+def folder_row(row: sqlite3.Row, image_count: int = 0) -> dict:
+    return {
+        "id": row["id"],
+        "name": row["name"],
+        "image_count": int(image_count),
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
     }

@@ -4,15 +4,18 @@ import asyncio
 import hashlib
 import logging
 import os
+import re
+import sqlite3
 import shutil
 import threading
+import time
 import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-from fastapi import Body, FastAPI, File, HTTPException, Request, Response, UploadFile, status
+from fastapi import Body, FastAPI, File, Form, HTTPException, Request, Response, UploadFile, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -29,7 +32,7 @@ from .auth import (
     set_session_cookie,
     verify_password,
 )
-from .database import connect, get_settings, image_row, init_db, transaction, utc_now
+from .database import connect, folder_row, get_settings, image_row, init_db, transaction, utc_now
 from .processor import process
 from .services.migration import reconcile
 from .storage import (
@@ -40,6 +43,8 @@ from .storage import (
     safe_original_name,
     safe_extension,
     detect_extension,
+    cleanup_temporary_files,
+    path_for,
     sha256_file,
     temporary_file,
     valid_magic,
@@ -48,6 +53,9 @@ from .storage import (
 
 LOGGER = logging.getLogger("imgdrop")
 UPLOAD_LOCK = threading.Lock()
+LOGIN_FAILURES: dict[str, list[float]] = {}
+LOGIN_FAILURE_LIMIT = 5
+LOGIN_FAILURE_WINDOW = 60.0
 
 
 def error(message: str, code: int = status.HTTP_400_BAD_REQUEST) -> HTTPException:
@@ -62,6 +70,7 @@ def json_error(request: Request, exc: HTTPException) -> JSONResponse:
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     config.ensure_directories()
+    cleanup_temporary_files()
     init_db()
     try:
         reconcile()
@@ -107,6 +116,43 @@ async def security_headers(request: Request, call_next):
     return response
 
 
+@app.middleware("http")
+async def upload_guard(request: Request, call_next):
+    if request.url.path != "/api/upload" or request.method != "POST":
+        return await call_next(request)
+    # Authenticate before Starlette parses multipart. This prevents an
+    # unauthenticated oversized request from being written to UploadFile's
+    # temporary storage.
+    try:
+        require_auth(request, csrf=True)
+    except HTTPException as exc:
+        return json_error(request, exc)
+    content_length = request.headers.get("content-length")
+    try:
+        if content_length is not None and int(content_length) > config.MAX_REQUEST_BYTES:
+            return json_error(request, error("上传请求过大", status.HTTP_413_REQUEST_ENTITY_TOO_LARGE))
+    except ValueError:
+        return json_error(request, error("请求长度无效", status.HTTP_400_BAD_REQUEST))
+
+    received = 0
+    original_receive = request._receive
+
+    async def limited_receive():
+        nonlocal received
+        message = await original_receive()
+        if message.get("type") == "http.request":
+            received += len(message.get("body", b""))
+            if received > config.MAX_REQUEST_BYTES:
+                raise error("上传请求过大", status.HTTP_413_REQUEST_ENTITY_TOO_LARGE)
+        return message
+
+    request._receive = limited_receive
+    try:
+        return await call_next(request)
+    except HTTPException as exc:
+        return json_error(request, exc)
+
+
 def _usage() -> dict[str, int]:
     with connect() as connection:
         row = connection.execute("SELECT COUNT(*) AS count, COALESCE(SUM(size_bytes), 0) AS bytes FROM images").fetchone()
@@ -119,6 +165,55 @@ def _settings_payload(connection=None) -> dict[str, Any]:
 
 def _api_image(row, base_url: str) -> dict:
     return image_row(row, base_url)
+
+
+def _login_client_key(request: Request) -> str:
+    forwarded = request.headers.get("x-forwarded-for", "").split(",", 1)[0].strip()
+    return forwarded or (request.client.host if request.client else "unknown")
+
+
+def _login_is_limited(request: Request) -> bool:
+    now = time.monotonic()
+    key = _login_client_key(request)
+    failures = [stamp for stamp in LOGIN_FAILURES.get(key, []) if now - stamp < LOGIN_FAILURE_WINDOW]
+    LOGIN_FAILURES[key] = failures
+    return len(failures) >= LOGIN_FAILURE_LIMIT
+
+
+def _record_login_failure(request: Request) -> None:
+    key = _login_client_key(request)
+    now = time.monotonic()
+    failures = [stamp for stamp in LOGIN_FAILURES.get(key, []) if now - stamp < LOGIN_FAILURE_WINDOW]
+    failures.append(now)
+    LOGIN_FAILURES[key] = failures
+
+
+def _clear_login_failures(request: Request) -> None:
+    LOGIN_FAILURES.pop(_login_client_key(request), None)
+
+
+def _normalize_folder_name(value: Any) -> str:
+    if not isinstance(value, str):
+        raise error("分类名称必须是文本")
+    name = value.strip()
+    if not 1 <= len(name) <= 50:
+        raise error("分类名称长度必须为 1-50 个字符")
+    if "/" in name or "\\" in name or any(ord(char) < 32 or ord(char) == 127 for char in name):
+        raise error("分类名称不能包含路径分隔符或控制字符")
+    return name
+
+
+def _folder_payloads(connection) -> list[dict]:
+    rows = connection.execute(
+        """SELECT f.*, COUNT(i.id) AS image_count
+           FROM folders f LEFT JOIN images i ON i.folder_id = f.id
+           GROUP BY f.id ORDER BY f.name COLLATE NOCASE ASC, f.created_at ASC"""
+    ).fetchall()
+    return [folder_row(row, row["image_count"]) for row in rows]
+
+
+def _folder_exists(connection, folder_id: str | None) -> bool:
+    return folder_id is None or connection.execute("SELECT 1 FROM folders WHERE id = ?", (folder_id,)).fetchone() is not None
 
 
 def _read_patch(data: dict[str, Any]) -> dict[str, Any]:
@@ -212,7 +307,7 @@ async def _prepare_uploads(files: list[UploadFile], settings: dict, username: st
         for upload, source, extension, original_size in staged:
             destination = temporary_file()
             try:
-                result = process(source, extension, destination, settings, username, base_url)
+                result = await asyncio.to_thread(process, source, extension, destination, settings, username, base_url)
                 if result.size_bytes > config.MAX_BYTES:
                     raise error(f"处理后的图片不能超过 {config.MAX_BYTES // 1024 // 1024} MB")
                 digest = result.sha256 or sha256_file(destination)
@@ -249,7 +344,7 @@ async def _prepare_uploads(files: list[UploadFile], settings: dict, username: st
 def _delete_rows(connection, rows) -> int:
     count = 0
     for row in rows:
-        path = config.IMG_ROOT / row["storage_path"]
+        path = path_for(row["storage_path"])
         path.unlink(missing_ok=True)
         connection.execute("DELETE FROM images WHERE id = ?", (row["id"],))
         count += 1
@@ -270,10 +365,14 @@ async def api_me(request: Request):
 
 @app.post("/api/login")
 async def api_login(request: Request, response: Response, data: dict[str, Any] = Body(...)):
+    if _login_is_limited(request):
+        raise error("登录尝试过于频繁，请稍后再试", status.HTTP_429_TOO_MANY_REQUESTS)
     username = str(data.get("username", ""))
     password = str(data.get("password", ""))
     if username != current_username() or not verify_password(password):
+        _record_login_failure(request)
         raise error("用户名或密码错误", status.HTTP_401_UNAUTHORIZED)
+    _clear_login_failures(request)
     token = new_session(username)
     set_session_cookie(response, request, token)
     usage = _usage()
@@ -342,9 +441,13 @@ async def api_settings_patch(request: Request, data: dict[str, Any] = Body(...))
 
 
 @app.post("/api/upload")
-async def api_upload(request: Request, files: list[UploadFile] = File(...)):
+async def api_upload(request: Request, files: list[UploadFile] = File(...), folder_id: str | None = Form(default=None)):
     username, _ = require_auth(request, csrf=True)
+    folder_id = folder_id.strip() if isinstance(folder_id, str) else None
+    folder_id = folder_id or None
     with connect() as connection:
+        if not _folder_exists(connection, folder_id):
+            raise error("指定的分类不存在", status.HTTP_404_NOT_FOUND)
         settings = get_settings(connection)
     base_url = public_base_url(request)
     prepared = await _prepare_uploads(files, settings, username, base_url)
@@ -368,8 +471,8 @@ async def api_upload(request: Request, files: list[UploadFile] = File(...)):
                     connection.execute(
                         """INSERT INTO images
                            (id, storage_path, original_name, mime_type, extension,
-                            size_bytes, width, height, sha256, created_at, delete_at)
-                           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                            size_bytes, width, height, sha256, created_at, delete_at, folder_id)
+                           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                         (
                             image_id,
                             relative,
@@ -382,6 +485,7 @@ async def api_upload(request: Request, files: list[UploadFile] = File(...)):
                             item["sha256"],
                             utc_now(),
                             delete_at,
+                            folder_id,
                         ),
                     )
                     row = connection.execute("SELECT * FROM images WHERE id = ?", (image_id,)).fetchone()
@@ -398,22 +502,108 @@ async def api_upload(request: Request, files: list[UploadFile] = File(...)):
     return {"files": saved, "usage": _usage()}
 
 
+@app.get("/api/folders")
+async def api_folders(request: Request):
+    require_auth(request)
+    with connect() as connection:
+        return {"folders": _folder_payloads(connection)}
+
+
+@app.post("/api/folders")
+async def api_folder_create(request: Request, data: dict[str, Any] = Body(...)):
+    require_auth(request, csrf=True)
+    name = _normalize_folder_name(data.get("name"))
+    folder_id = str(uuid.uuid4())
+    now = utc_now()
+    try:
+        with transaction() as connection:
+            connection.execute(
+                "INSERT INTO folders (id, name, created_at, updated_at) VALUES (?, ?, ?, ?)",
+                (folder_id, name, now, now),
+            )
+            row = connection.execute("SELECT * FROM folders WHERE id = ?", (folder_id,)).fetchone()
+    except sqlite3.IntegrityError as exc:
+        raise error("分类名称已存在") from exc
+    return {"folder": folder_row(row)}
+
+
+@app.patch("/api/folders/{folder_id}")
+async def api_folder_rename(request: Request, folder_id: str, data: dict[str, Any] = Body(...)):
+    require_auth(request, csrf=True)
+    name = _normalize_folder_name(data.get("name"))
+    try:
+        with transaction() as connection:
+            existing = connection.execute("SELECT * FROM folders WHERE id = ?", (folder_id,)).fetchone()
+            if existing is None:
+                raise error("分类不存在", status.HTTP_404_NOT_FOUND)
+            connection.execute("UPDATE folders SET name = ?, updated_at = ? WHERE id = ?", (name, utc_now(), folder_id))
+            row = connection.execute("SELECT * FROM folders WHERE id = ?", (folder_id,)).fetchone()
+            count = connection.execute("SELECT COUNT(*) FROM images WHERE folder_id = ?", (folder_id,)).fetchone()[0]
+    except sqlite3.IntegrityError as exc:
+        raise error("分类名称已存在") from exc
+    return {"folder": folder_row(row, count)}
+
+
+@app.delete("/api/folders/{folder_id}")
+async def api_folder_delete(request: Request, folder_id: str):
+    require_auth(request, csrf=True)
+    with transaction() as connection:
+        row = connection.execute("SELECT id FROM folders WHERE id = ?", (folder_id,)).fetchone()
+        if row is None:
+            raise error("分类不存在", status.HTTP_404_NOT_FOUND)
+        moved = int(connection.execute("SELECT COUNT(*) FROM images WHERE folder_id = ?", (folder_id,)).fetchone()[0])
+        # ON DELETE SET NULL moves records back to the logical root. No file
+        # operation is performed here by design.
+        connection.execute("DELETE FROM folders WHERE id = ?", (folder_id,))
+    return {"ok": True, "moved": moved}
+
+
+@app.post("/api/images/move")
+async def api_move_images(request: Request, data: dict[str, Any] = Body(...)):
+    require_auth(request, csrf=True)
+    ids = data.get("ids", [])
+    folder_id = data.get("folder_id")
+    if not isinstance(ids, list) or not ids or len(ids) > 100:
+        raise error("请选择 1-100 张图片")
+    if folder_id is not None and not isinstance(folder_id, str):
+        raise error("分类无效")
+    ids = list(dict.fromkeys(str(value) for value in ids if str(value)))
+    if not ids:
+        raise error("请选择图片")
+    placeholders = ",".join("?" for _ in ids)
+    with transaction() as connection:
+        if not _folder_exists(connection, folder_id):
+            raise error("分类不存在", status.HTTP_404_NOT_FOUND)
+        moved = connection.execute(f"SELECT COUNT(*) FROM images WHERE id IN ({placeholders})", ids).fetchone()[0]
+        connection.execute(f"UPDATE images SET folder_id = ? WHERE id IN ({placeholders})", [folder_id, *ids])
+    return {"ok": True, "moved": int(moved)}
+
+
 @app.get("/api/images")
-async def api_images(request: Request, page: int = 1, page_size: int = 40):
+async def api_images(request: Request, page: int = 1, page_size: int = 40, folder: str | None = None):
     require_auth(request)
     page = max(1, page)
     page_size = min(100, max(1, page_size))
     with connect() as connection:
-        total = int(connection.execute("SELECT COUNT(*) FROM images").fetchone()[0])
+        where = ""
+        params: list[Any] = []
+        if folder == "unfiled":
+            where = " WHERE folder_id IS NULL"
+        elif folder is not None:
+            if not _folder_exists(connection, folder):
+                raise error("分类不存在", status.HTTP_404_NOT_FOUND)
+            where = " WHERE folder_id = ?"
+            params.append(folder)
+        total = int(connection.execute(f"SELECT COUNT(*) FROM images{where}", params).fetchone()[0])
         page_count = max(1, (total + page_size - 1) // page_size)
         page = min(page, page_count)
         rows = connection.execute(
-            "SELECT * FROM images ORDER BY datetime(created_at) DESC, rowid DESC LIMIT ? OFFSET ?",
-            (page_size, (page - 1) * page_size),
+            f"SELECT * FROM images{where} ORDER BY datetime(created_at) DESC, rowid DESC LIMIT ? OFFSET ?",
+            [*params, page_size, (page - 1) * page_size],
         ).fetchall()
     base_url = public_base_url(request)
     files = [_api_image(row, base_url) for row in rows if (config.IMG_ROOT / row["storage_path"]).is_file()]
-    return {"files": files, "total": total, "page": page, "page_size": page_size, "page_count": page_count, "usage": _usage()}
+    return {"files": files, "total": total, "page": page, "page_size": page_size, "page_count": page_count, "folder": folder, "usage": _usage()}
 
 
 @app.get("/api/images/{image_id}")

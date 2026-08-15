@@ -4,7 +4,7 @@ import logging
 from datetime import datetime, timezone
 
 from .. import config
-from ..database import connect, get_settings, init_db
+from ..database import connect, init_db
 
 
 LOGGER = logging.getLogger("imgdrop.cleanup")
@@ -16,9 +16,8 @@ def cleanup() -> int:
     now = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
     removed = 0
     with connect() as connection:
-        settings = get_settings(connection)
-        if not settings["auto_delete_enabled"]:
-            return 0
+        # delete_at is the durable schedule. Turning the setting off only
+        # affects future uploads; it must not cancel already scheduled files.
         rows = connection.execute(
             "SELECT id, storage_path FROM images WHERE delete_at IS NOT NULL AND delete_at <= ?",
             (now,),

@@ -1,7 +1,7 @@
 const ALLOWED = new Set(["jpg", "jpeg", "png", "webp", "gif", "avif"]);
 const MAX_FILE = 10 * 1024 * 1024;
 const MAX_FILES = 20;
-const state = { csrf:"", username:"", queue:[], results:[], history:[], page:1, pageCount:1, total:0, settings:null, toastTimer:null, confirmResolver:null, preview:null, uploading:false, settingsSaving:false, historyRequest:0 };
+const state = { csrf:"", username:"", queue:[], results:[], history:[], folders:[], currentFolder:null, page:1, pageCount:1, total:0, settings:null, toastTimer:null, confirmResolver:null, preview:null, uploading:false, settingsSaving:false, historyRequest:0, foldersRequest:0, folderEditId:null, moveIds:[], moveFolderId:null };
 const $ = (id) => document.getElementById(id);
 
 function formatBytes(bytes) {
@@ -119,6 +119,14 @@ function renderQueue() {
   $("clearQueueButton").disabled = state.uploading || state.queue.length === 0;
   $("dropZone").classList.toggle("is-disabled", state.uploading);
   $("dropZone").setAttribute("aria-disabled", String(state.uploading));
+  renderUploadFolderSelect();
+}
+function renderUploadFolderSelect() {
+  const select = $("uploadFolder"); if (!select) return;
+  const selected = select.value; select.replaceChildren(new Option("未分类", ""));
+  for (const folder of state.folders) select.append(new Option(folder.name, folder.id));
+  select.value = state.folders.some((folder) => folder.id === selected) ? selected : "";
+  select.disabled = state.uploading;
 }
 function addFiles(fileList) {
   if (state.uploading) { showToast("正在上传，请稍后再添加图片"); return; }
@@ -152,6 +160,7 @@ async function uploadAll() {
   let uploaded = false;
   try {
     const form = new FormData(); batch.forEach((item) => form.append("files", item.file, item.file.name));
+    if ($("uploadFolder").value) form.append("folder_id", $("uploadFolder").value);
     const payload = await api("/api/upload", { method:"POST", headers:{ "X-CSRF-Token":state.csrf }, body:form });
     uploaded = true;
     state.results = payload.files || [];
@@ -177,11 +186,71 @@ async function uploadAll() {
   }
 }
 
+function historyFolderFromRoute() {
+  const match = location.hash.match(/^#\/history\/folder\/([^/]+)$/);
+  return match ? decodeURIComponent(match[1]) : null;
+}
+function isHistoryRoute() { return location.hash === "#/history" || historyFolderFromRoute() !== null; }
+function folderById(id) { return state.folders.find((folder) => folder.id === id) || null; }
+function renderFolderGrid() {
+  const grid = $("folderGrid"); if (!grid) return;
+  $("folderCount").textContent = state.folders.length ? state.folders.length + " 个分类" : "";
+  grid.replaceChildren();
+  if (!state.folders.length) {
+    grid.append(Object.assign(document.createElement("div"), { className:"empty", textContent:"尚未创建分类，点击右上角“新建分类”开始整理图片。" }));
+    return;
+  }
+  for (const folder of state.folders) {
+    const card = document.createElement("article"); card.className = "folder-card";
+    const main = button("", "folder-main"); main.setAttribute("aria-label", "打开分类 " + folder.name);
+    const icon = document.createElement("span"); icon.className = "folder-icon"; icon.textContent = "📁";
+    const text = document.createElement("span"); text.className = "folder-card-text";
+    const name = document.createElement("strong"); name.textContent = folder.name;
+    const count = document.createElement("small"); count.textContent = folder.image_count + " 张图片";
+    text.append(name, count); main.append(icon, text);
+    main.addEventListener("click", () => { location.hash = "#/history/folder/" + encodeURIComponent(folder.id); });
+    const menu = document.createElement("details"); menu.className = "folder-menu";
+    const summary = document.createElement("summary"); summary.textContent = "⋯"; summary.setAttribute("aria-label", "管理分类 " + folder.name);
+    const popover = document.createElement("div"); popover.className = "folder-menu-popover";
+    const rename = button("重命名", "menu-button"); rename.addEventListener("click", () => openFolderEditor(folder));
+    const remove = button("删除分类", "menu-button danger-text"); remove.addEventListener("click", () => deleteFolder(folder));
+    popover.append(rename, remove); menu.append(summary, popover); menu.addEventListener("click", (event) => event.stopPropagation());
+    card.append(main, menu); grid.append(card);
+  }
+}
+async function loadFolders() {
+  const requestId = ++state.foldersRequest; const payload = await api("/api/folders");
+  if (requestId !== state.foldersRequest) return;
+  state.folders = Array.isArray(payload.folders) ? payload.folders : [];
+  renderUploadFolderSelect(); renderFolderGrid();
+}
+function updateHistoryHeader() {
+  const folder = folderById(state.currentFolder); const inside = Boolean(state.currentFolder);
+  $("historyTitle").textContent = inside ? "历史上传 / " + (folder?.name || "分类") : "历史上传";
+  $("historyBackButton").textContent = inside ? "返回上一级" : "返回上传";
+  $("historyBackButton").href = inside ? "#/history" : "#/upload";
+  $("newFolderButton").textContent = inside ? "重命名" : "＋ 新建分类";
+  $("historyAreaTitle").textContent = inside ? (folder?.name || "分类") : "未分类";
+  setVisible("folderSection", !inside);
+}
 function setRoute() {
-  const route = location.hash.replace(/^#\//, "") || "upload"; const history = route === "history";
+  const route = location.hash.replace(/^#\//, "") || "upload"; const nextFolder = historyFolderFromRoute();
+  const history = route === "history" || nextFolder !== null;
+  if (history && state.currentFolder !== nextFolder) state.page = 1;
+  state.currentFolder = history ? nextFolder : null;
   setVisible("uploadView", !history); setVisible("historyView", history);
   document.querySelectorAll("[data-route]").forEach((node) => node.classList.toggle("active", node.dataset.route === (history ? "history" : "upload")));
-  if (history) { setVisible("processingPanel", false); $("processingButton").setAttribute("aria-expanded", "false"); loadHistory(true, state.page); }
+  if (history) {
+    setVisible("processingPanel", false); $("processingButton").setAttribute("aria-expanded", "false"); updateHistoryHeader();
+    loadFolders().then(() => {
+      if (state.currentFolder && !folderById(state.currentFolder)) { showToast("分类已被删除，已返回未分类"); location.hash = "#/history"; return; }
+      loadHistory(true, state.page);
+    }).catch((error) => {
+      $("historySummary").textContent = "读取分类失败";
+      $("folderGrid").replaceChildren(Object.assign(document.createElement("div"), { className:"empty", textContent:"读取失败：" + error.message }));
+      loadHistory(true, state.page);
+    });
+  }
 }
 async function loadSettings() { try { state.settings = await api("/api/settings"); fillSettings(); } catch (error) { $("processingError").textContent = error.message; } }
 function syncSettingsControls() {
@@ -211,7 +280,7 @@ function updateHistorySelection() {
   const checks = Array.from(document.querySelectorAll(".history-select")); const selected = checks.filter((node) => node.checked).length;
   $("selectAll").checked = checks.length > 0 && selected === checks.length; $("selectAll").indeterminate = selected > 0 && selected < checks.length;
   $("selectionLabel").textContent = selected ? `已选择 ${selected} 张` : "选择当前页";
-  $("batchCopyButton").disabled = selected === 0; $("batchDeleteButton").disabled = selected === 0;
+  $("moveSelectedButton").disabled = selected === 0; $("batchCopyButton").disabled = selected === 0; $("batchDeleteButton").disabled = selected === 0;
 }
 async function loadHistory(updateRoute = true, requestedPage = state.page) {
   if (updateRoute && location.hash !== "#/history") return;
@@ -232,6 +301,87 @@ async function loadHistory(updateRoute = true, requestedPage = state.page) {
   }
 }
 function selectedIds() { return Array.from(document.querySelectorAll(".history-select:checked")).map((node) => node.dataset.id); }
+function imageMoreMenuV2(item, name) {
+  const menu = document.createElement("details"); menu.className = "more-menu";
+  const summary = document.createElement("summary"); summary.textContent = "更多"; menu.append(summary);
+  const popover = document.createElement("div"); popover.className = "more-popover";
+  const move = button("移动到分类", "menu-button"); move.addEventListener("click", () => openMoveModal([item.id]));
+  const out = button("移出分类", "menu-button"); out.disabled = !item.folder_id; out.addEventListener("click", () => moveImagesV2([item.id], null));
+  const remove = button("删除图片", "menu-button danger-text"); remove.addEventListener("click", () => deleteImagesV2([item.id], "“" + name + "”"));
+  popover.append(move, out, remove); menu.append(popover); menu.addEventListener("click", (event) => event.stopPropagation());
+  return menu;
+}
+function historyCardV2(item) {
+  const card = document.createElement("article"); card.className = "history-item"; const name = imageName(item);
+  const check = document.createElement("input"); check.type = "checkbox"; check.className = "history-select"; check.dataset.id = item.id; check.setAttribute("aria-label", "选择 " + name); check.addEventListener("change", updateHistorySelection); card.append(check);
+  const image = imageThumb(imageUrl(item), item.original_name || name); image.addEventListener("click", () => openPreview(item)); card.append(image);
+  const top = document.createElement("div"); top.className = "history-top"; const body = document.createElement("div"); body.className = "history-body";
+  const meta = document.createElement("span"); meta.className = "item-meta"; meta.textContent = formatBytes(imageSize(item)) + " · " + imageExtension(item) + " · " + imageDate(item);
+  const selector = copySelector(item, "history-actions", [["直链","direct"],["MD","markdown"],["HTML","html"]]); body.append(meta, selector.value); top.append(body); card.append(top);
+  selector.actions.append(imageMoreMenuV2(item, name)); card.append(selector.actions); return card;
+}
+async function loadHistoryV2(updateRoute = true, requestedPage = state.page) {
+  if (updateRoute && !isHistoryRoute()) return;
+  const requestId = ++state.historyRequest; const grid = $("historyGrid"); grid.replaceChildren(); grid.setAttribute("aria-busy", "true");
+  $("refreshButton").disabled = true; $("selectAll").disabled = true; $("moveSelectedButton").disabled = true; $("batchCopyButton").disabled = true; $("batchDeleteButton").disabled = true;
+  grid.append(Object.assign(document.createElement("div"), { className:"empty", textContent:"正在读取历史记录…" }));
+  try {
+    const folderParam = state.currentFolder || "unfiled";
+    const payload = await api("/api/images?page=" + Math.max(1, requestedPage) + "&page_size=40&folder=" + encodeURIComponent(folderParam));
+    if (requestId !== state.historyRequest) return;
+    state.history = Array.isArray(payload.files) ? payload.files : []; state.page = Math.max(1, Number(payload.page) || 1); state.pageCount = Math.max(1, Number(payload.page_count) || 1); state.total = Math.max(state.history.length, Number(payload.total) || 0);
+    updateUsage(payload.usage); updateHistoryHeader();
+    $("historySummary").textContent = state.currentFolder ? state.total + " 张图片" : state.total + " 张图片 · " + state.folders.length + " 个分类"; $("pageText").textContent = state.page + " / " + state.pageCount;
+    const emptyText = state.currentFolder ? "这个分类还没有图片" : "未分类区域为空";
+    grid.replaceChildren(...(state.history.length ? state.history.map(historyCardV2) : [Object.assign(document.createElement("div"), { className:"empty", textContent:emptyText })]));
+    $("selectAll").checked = false; $("selectAll").indeterminate = false; $("selectAll").disabled = state.history.length === 0; updateHistorySelection();
+  } catch (error) {
+    if (requestId !== state.historyRequest) return;
+    state.history = []; $("historySummary").textContent = "读取历史记录失败"; grid.replaceChildren(Object.assign(document.createElement("div"), { className:"empty", textContent:"读取失败：" + error.message })); updateHistorySelection();
+  } finally {
+    if (requestId === state.historyRequest) { grid.setAttribute("aria-busy", "false"); $("refreshButton").disabled = false; $("prevPage").disabled = state.page <= 1; $("nextPage").disabled = state.page >= state.pageCount; }
+  }
+}
+async function deleteImagesV2(ids, label = "选中的图片") {
+  if (!ids.length || !await confirmAction(label + "删除后将无法恢复。")) return;
+  try {
+    const payload = ids.length === 1 ? await api("/api/images/" + ids[0], { method:"DELETE", headers:{ "X-CSRF-Token":state.csrf } }) : await api("/api/images/batch-delete", { method:"POST", headers:{ "Content-Type":"application/json", "X-CSRF-Token":state.csrf }, body:JSON.stringify({ ids }) });
+    updateUsage(payload.usage); showToast(ids.length === 1 ? "图片已删除" : "已删除 " + (payload.deleted ?? ids.length) + " 张图片"); await loadFolders(); await loadHistoryV2(true, state.page);
+  } catch (error) { showToast(error.message); }
+}
+async function moveImagesV2(ids, folderId) {
+  try {
+    const payload = await api("/api/images/move", { method:"POST", headers:{ "Content-Type":"application/json", "X-CSRF-Token":state.csrf }, body:JSON.stringify({ ids, folder_id:folderId }) });
+    showToast("已移动 " + (payload.moved || ids.length) + " 张图片"); closeModals(); await loadFolders(); await loadHistoryV2(true, 1);
+  } catch (error) { showToast(error.message); }
+}
+function openMoveModal(ids) {
+  state.moveIds = ids; const choices = $("moveChoices"); choices.replaceChildren();
+  const addChoice = (id, name, checked) => { const label = document.createElement("label"); label.className = "folder-choice"; const input = document.createElement("input"); input.type = "radio"; input.name = "moveFolder"; input.value = id || ""; input.checked = checked; const text = document.createElement("span"); text.textContent = name; label.append(input, text); choices.append(label); };
+  addChoice(null, "未分类", !state.currentFolder); for (const folder of state.folders) addChoice(folder.id, folder.name, folder.id === state.currentFolder);
+  $("moveError").textContent = ""; $("moveModal").classList.remove("hidden"); $("acceptMove").focus();
+}
+function openFolderEditor(folder = null) {
+  state.folderEditId = folder?.id || null; $("folderEditorTitle").textContent = folder ? "重命名分类" : "新建分类"; $("folderSubmitButton").textContent = folder ? "保存名称" : "创建分类"; $("folderName").value = folder?.name || ""; $("folderError").textContent = ""; $("folderEditorModal").classList.remove("hidden"); $("folderName").focus();
+}
+async function submitFolder(event) {
+  event.preventDefault(); const name = $("folderName").value.trim(); const editing = Boolean(state.folderEditId); const submit = $("folderSubmitButton"); setBusy(submit, true, editing ? "正在保存…" : "正在创建…"); $("folderError").textContent = "";
+  try {
+    const path = editing ? "/api/folders/" + encodeURIComponent(state.folderEditId) : "/api/folders";
+    await api(path, { method:editing ? "PATCH" : "POST", headers:{ "Content-Type":"application/json", "X-CSRF-Token":state.csrf }, body:JSON.stringify({ name }) });
+    closeModals(); await loadFolders(); updateHistoryHeader(); if (isHistoryRoute()) await loadHistoryV2(true, editing ? state.page : 1); showToast(editing ? "分类名称已修改" : "分类已创建");
+  } catch (error) { $("folderError").textContent = error.message; }
+  finally { setBusy(submit, false, editing ? "正在保存…" : "正在创建…"); }
+}
+async function deleteFolder(folder) {
+  const message = "删除“" + folder.name + "”分类？其中 " + folder.image_count + " 张图片将移回未分类。图片文件和公开直链不会受到影响。";
+  if (!await confirmAction(message)) return;
+  try {
+    const payload = await api("/api/folders/" + encodeURIComponent(folder.id), { method:"DELETE", headers:{ "X-CSRF-Token":state.csrf } }); showToast((payload.moved || 0) + " 张图片已移回未分类");
+    if (state.currentFolder === folder.id) location.hash = "#/history"; else { await loadFolders(); await loadHistoryV2(true, state.page); }
+  } catch (error) { showToast(error.message); }
+}
+loadHistory = loadHistoryV2; deleteImages = deleteImagesV2;
 async function deleteImages(ids, label = "选中的图片") { if (!ids.length || !await confirmAction(`${label}删除后将无法恢复。`)) return; try { const payload = ids.length === 1 ? await api(`/api/images/${ids[0]}`, { method:"DELETE", headers:{ "X-CSRF-Token":state.csrf } }) : await api("/api/images/batch-delete", { method:"POST", headers:{ "Content-Type":"application/json", "X-CSRF-Token":state.csrf }, body:JSON.stringify({ ids }) }); updateUsage(payload.usage); showToast(ids.length === 1 ? "图片已删除" : `已删除 ${payload.deleted ?? ids.length} 张图片`); await loadHistory(true, state.page); } catch (error) { showToast(error.message); } }
 function openPreview(item) { state.preview = item; $("previewTitle").textContent = item.name; $("previewImage").src = item.url; const actions = $("previewActions"); actions.replaceChildren(); for (const [label,type] of [["复制直链","direct"],["复制 Markdown","markdown"],["复制 HTML","html"]]) { const node = button(label, "button secondary"); node.addEventListener("click", () => copyItem(item,type)); actions.append(node); } setVisible("previewModal", true); }
 
@@ -242,9 +392,11 @@ function finishConfirm(value) { $("confirmModal").classList.add("hidden"); const
 async function submitUsername(event) { event.preventDefault(); const submit = event.submitter || event.currentTarget.querySelector("button[type=submit]"); const newUsername = $("newUsername").value.trim(); $("usernameError").textContent = ""; setBusy(submit, true, "正在修改…"); try { await api("/api/username", { method:"POST", headers:{ "Content-Type":"application/json", "X-CSRF-Token":state.csrf }, body:JSON.stringify({ newUsername }) }); $("loginUsername").value = newUsername; closeModals(); showLogin("用户名已修改，请使用新用户名登录"); } catch (error) { $("usernameError").textContent = error.message; } finally { setBusy(submit, false, "正在修改…"); } }
 async function submitPassword(event) { event.preventDefault(); const submit = event.submitter || event.currentTarget.querySelector("button[type=submit]"); $("passwordError").textContent = ""; if ($("newPassword").value !== $("confirmPassword").value) { $("passwordError").textContent = "两次输入的新密码不一致"; return; } setBusy(submit, true, "正在修改…"); try { await api("/api/password", { method:"POST", headers:{ "Content-Type":"application/json", "X-CSRF-Token":state.csrf }, body:JSON.stringify({ oldPassword:$("oldPassword").value, newPassword:$("newPassword").value, confirmPassword:$("confirmPassword").value }) }); closeModals(); showLogin("密码已修改，请使用新密码登录"); } catch (error) { $("passwordError").textContent = error.message; } finally { setBusy(submit, false, "正在修改…"); } }
 
-$("loginForm").addEventListener("submit", async (event) => { event.preventDefault(); const submit = event.submitter || event.currentTarget.querySelector("button[type=submit]"); if (submit.disabled) return; $("loginError").textContent = ""; setBusy(submit, true, "正在登录…"); try { const me = await api("/api/login", { method:"POST", headers:{ "Content-Type":"application/json" }, body:JSON.stringify({ username:$("loginUsername").value.trim(), password:$("loginPassword").value }) }); showApp(me); location.hash = "#/upload"; setRoute(); await loadSettings(); } catch (error) { $("loginError").textContent = error.message; } finally { setBusy(submit, false, "正在登录…"); } });
+$("loginForm").addEventListener("submit", async (event) => { event.preventDefault(); const submit = event.submitter || event.currentTarget.querySelector("button[type=submit]"); if (submit.disabled) return; $("loginError").textContent = ""; setBusy(submit, true, "正在登录…"); try { const me = await api("/api/login", { method:"POST", headers:{ "Content-Type":"application/json" }, body:JSON.stringify({ username:$("loginUsername").value.trim(), password:$("loginPassword").value }) }); showApp(me); location.hash = "#/upload"; setRoute(); await loadSettings(); await loadFolders(); } catch (error) { $("loginError").textContent = error.message; } finally { setBusy(submit, false, "正在登录…"); } });
 $("logoutButton").addEventListener("click", async (event) => { const submit = event.currentTarget; if (submit.disabled) return; setBusy(submit, true, "正在退出…"); try { await api("/api/logout", { method:"POST", headers:{ "X-CSRF-Token":state.csrf } }); } catch (_) {} finally { setBusy(submit, false, "正在退出…"); showLogin(); } });
 $("accountButton").addEventListener("click", openAccount); $("usernameForm").addEventListener("submit", submitUsername); $("passwordForm").addEventListener("submit", submitPassword);
+$("newFolderButton").addEventListener("click", () => openFolderEditor(folderById(state.currentFolder))); $("folderForm").addEventListener("submit", submitFolder);
+$("cancelMove").addEventListener("click", closeModals); $("acceptMove").addEventListener("click", () => { const selected = document.querySelector("input[name=moveFolder]:checked"); moveImagesV2(state.moveIds, selected?.value || null); }); $("moveSelectedButton").addEventListener("click", () => { const ids = selectedIds(); if (ids.length) openMoveModal(ids); });
 $("themeButton").addEventListener("click", () => { const next = document.documentElement.dataset.theme === "light" ? "dark" : "light"; document.documentElement.dataset.theme = next; localStorage.setItem("imgdrop-theme", next); syncThemeButton(); }); syncThemeButton();
 $("processingButton").setAttribute("aria-expanded", "false");
 $("processingButton").addEventListener("click", () => { const opening = $("processingPanel").classList.contains("hidden"); setVisible("processingPanel", opening); $("processingButton").setAttribute("aria-expanded", String(opening)); if (opening) $("processingPanel").scrollIntoView({ behavior:"smooth", block:"start" }); });
@@ -256,4 +408,4 @@ const drop = $("dropZone"); ["dragenter","dragover"].forEach((eventName) => drop
 $("refreshButton").addEventListener("click", () => loadHistory(true, state.page)); $("prevPage").addEventListener("click", () => { if (state.page > 1) loadHistory(true, state.page - 1); }); $("nextPage").addEventListener("click", () => { if (state.page < state.pageCount) loadHistory(true, state.page + 1); }); $("selectAll").addEventListener("change", (event) => { document.querySelectorAll(".history-select").forEach((node) => { node.checked = event.target.checked; }); updateHistorySelection(); }); $("batchCopyButton").addEventListener("click", () => { const ids = new Set(selectedIds()); const links = state.history.filter((item) => ids.has(item.id)).map((item) => item.url); if (!links.length) return showToast("请先选择图片"); copyValue(links.join("\n"), "选中直链"); }); $("batchDeleteButton").addEventListener("click", () => { const ids = selectedIds(); if (ids.length) deleteImages(ids, `${ids.length} 张图片`); else showToast("请先选择图片"); });
 document.querySelectorAll(".modal-close").forEach((node) => node.addEventListener("click", closeModals)); $("cancelConfirm").addEventListener("click", () => finishConfirm(false)); $("acceptConfirm").addEventListener("click", () => finishConfirm(true)); document.querySelectorAll(".modal").forEach((node) => node.addEventListener("click", (event) => { if (event.target === node) { if (node.id === "confirmModal") finishConfirm(false); else closeModals(); } })); document.addEventListener("keydown", (event) => { if (event.key === "Escape") { if (!$("confirmModal").classList.contains("hidden")) finishConfirm(false); else closeModals(); } }); window.addEventListener("hashchange", setRoute);
 
-(async function init() { try { const me = await api("/api/me"); showApp(me); await loadSettings(); setRoute(); } catch (_) { showLogin(); } })();
+(async function init() { try { const me = await api("/api/me"); showApp(me); await loadSettings(); await loadFolders(); setRoute(); } catch (_) { showLogin(); } })();

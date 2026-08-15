@@ -9,16 +9,16 @@ from pathlib import Path
 
 from .. import config
 from ..database import connect, init_db, utc_now
-from ..storage import UUID_FILENAME, mime_for
+from ..storage import mime_for
 
 
 LOGGER = logging.getLogger("imgdrop.migration")
 
 
 def _stable_id(relative: str) -> str:
-    stem = Path(relative).stem
-    if UUID_FILENAME.fullmatch(stem):
-        return str(uuid.UUID(stem)) if "-" in stem else str(uuid.UUID(hex=stem))
+    # Use the complete storage path for every migrated file. A UUID-looking
+    # filename can legitimately occur in more than one YYYY/MM directory;
+    # deriving the record id from only the filename would silently collide.
     return str(uuid.uuid5(uuid.NAMESPACE_URL, f"imgdrop:{relative}"))
 
 

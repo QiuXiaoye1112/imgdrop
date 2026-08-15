@@ -77,10 +77,34 @@ def _save_image(image: Image.Image, destination: Path, extension: str, source: I
     elif format_name == "PNG":
         options.update(optimize=True)
     if not strip_metadata:
-        exif = source.info.get("exif")
+        exif = source.getexif()
+        # Pixels are normalized below, so retaining Orientation would make
+        # clients rotate the already-corrected image a second time.
+        exif.pop(274, None)
         if exif and format_name in {"JPEG", "WEBP"}:
-            options["exif"] = exif
+            options["exif"] = exif.tobytes()
     output.save(destination, format=format_name, **options)
+
+
+def _preserve_original(source: Path, destination: Path, extension: str) -> ProcessedImage:
+    width = height = 0
+    try:
+        with Image.open(source) as opened:
+            width, height = opened.size
+    except (UnidentifiedImageError, OSError):
+        # AVIF decoding is optional in Pillow builds; validated bytes are
+        # still safe to preserve when dimensions cannot be decoded.
+        pass
+    shutil.copyfile(source, destination)
+    return ProcessedImage(
+        destination,
+        extension,
+        config.ALLOWED_MIME[extension],
+        destination.stat().st_size,
+        width,
+        height,
+        "",
+    )
 
 
 def process(source: Path, original_extension: str, destination: Path, settings: dict, username: str, public_base_url: str) -> ProcessedImage:
@@ -95,8 +119,7 @@ def process(source: Path, original_extension: str, destination: Path, settings: 
     # Animated GIF and AVIF are intentionally byte-preserved. Pillow builds differ
     # in AVIF support; preserving the validated original keeps those public URLs stable.
     if extension in {".gif", ".avif"}:
-        shutil.copyfile(source, destination)
-        return ProcessedImage(destination, extension, config.ALLOWED_MIME[extension], destination.stat().st_size, 0, 0, "")
+        return _preserve_original(source, destination, extension)
 
     try:
         with Image.open(source) as opened:
@@ -104,8 +127,12 @@ def process(source: Path, original_extension: str, destination: Path, settings: 
             if width <= 0 or height <= 0 or width * height > config.MAX_PIXELS:
                 raise ValueError("图片尺寸超过服务器限制")
             opened.load()
-            source_info = opened.copy()
+            if bool(getattr(opened, "is_animated", False)):
+                # Do not re-encode animated WebP/APNG until frame-preserving
+                # processing is available; otherwise frames would be lost.
+                return _preserve_original(source, destination, extension)
             image = ImageOps.exif_transpose(opened)
+            width, height = image.size
             convert = bool(settings.get("convert_webp")) and extension in {".jpg", ".jpeg", ".png"}
             output_extension = ".webp" if convert else extension
             watermark = bool(settings.get("watermark_enabled"))
@@ -116,7 +143,7 @@ def process(source: Path, original_extension: str, destination: Path, settings: 
                 image,
                 destination,
                 output_extension,
-                source_info,
+                opened,
                 bool(settings.get("strip_metadata", True)),
                 int(settings.get("webp_quality", 85)),
             )
