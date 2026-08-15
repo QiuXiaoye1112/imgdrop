@@ -13,7 +13,6 @@ usage() {
 用法：sudo ./install.sh [参数]
 
 参数：
-  --public-url URL  图片对外访问地址，用于生成复制链接
   --bind ADDRESS    监听地址，默认 127.0.0.1
   --port PORT       监听端口，默认 18080
 EOF
@@ -23,15 +22,9 @@ EOF
 
 BIND="${IMGDROP_BIND:-127.0.0.1}"
 PORT="${IMGDROP_PORT:-18080}"
-PUBLIC_URL="${IMGDROP_PUBLIC_URL:-}"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --public-url)
-      [[ $# -ge 2 ]] || die "--public-url 缺少参数。"
-      PUBLIC_URL="$2"
-      shift 2
-      ;;
     --bind)
       [[ $# -ge 2 ]] || die "--bind 缺少参数。"
       BIND="$2"
@@ -55,14 +48,6 @@ done
 
 [[ "$BIND" =~ ^[A-Za-z0-9_.:-]+$ ]] || die "--bind 格式不正确。"
 [[ "$PORT" =~ ^[0-9]+$ ]] && ((PORT >= 1 && PORT <= 65535)) || die "--port 必须是 1-65535。"
-if [[ -z "$PUBLIC_URL" ]]; then
-  if [[ "$BIND" == "0.0.0.0" || "$BIND" == "::" ]]; then
-    die "监听公网地址时，请同时提供 --public-url。"
-  fi
-  PUBLIC_URL="http://$BIND:$PORT"
-fi
-PUBLIC_URL="${PUBLIC_URL%/}"
-[[ "$PUBLIC_URL" =~ ^https?://[^[:space:]]+$ ]] || die "--public-url 格式不正确。"
 
 SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 APP_SRC="$SCRIPT_DIR/outputs/ImgDropWeb"
@@ -158,7 +143,6 @@ fi
 [[ -n "$SESSION_SECRET" ]] || SESSION_SECRET="$(openssl rand -hex 32)"
 
 cat > "$ENV_FILE" <<EOF
-IMG_PUBLIC_URL=$PUBLIC_URL
 IMG_USERNAME_FILE=$STATE_DIR/username
 IMG_PASSWORD_FILE=$STATE_DIR/password.hash
 IMG_SESSION_SECRET=$SESSION_SECRET
@@ -181,7 +165,6 @@ systemctl enable --now img-quota-check.timer
 
 printf '\n安装完成：\n'
 printf '  服务： %s:%s\n' "$BIND" "$PORT"
-printf '  对外地址： %s\n' "$PUBLIC_URL"
 printf '  图片： %s\n' "$IMG_DIR"
 printf '  systemd： imgdrop-web.service\n'
-printf '  更新： git pull && sudo ./install.sh --public-url %s --bind %s --port %s\n' "$PUBLIC_URL" "$BIND" "$PORT"
+printf '  更新： git pull && sudo ./install.sh --bind %s --port %s\n' "$BIND" "$PORT"

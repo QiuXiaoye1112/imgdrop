@@ -29,7 +29,6 @@ from urllib.parse import unquote
 
 
 IMG_ROOT = Path(os.environ.get("IMG_ROOT", "/srv/img/files")).resolve()
-PUBLIC_URL = os.environ.get("IMG_PUBLIC_URL", "https://img.ethantechie.top").rstrip("/")
 DEFAULT_LOGIN_USERNAME = os.environ.get("IMG_LOGIN_USERNAME", "")
 INITIAL_PASSWORD_HASH = os.environ.get("IMG_PASSWORD_HASH", "")
 PASSWORD_FILE = Path(os.environ.get("IMG_PASSWORD_FILE", "/srv/img/app/state/password.hash"))
@@ -169,7 +168,7 @@ def usage_bytes() -> int:
     return total
 
 
-def list_images() -> list[dict]:
+def list_images(public_url: str) -> list[dict]:
     images = []
     if not IMG_ROOT.is_dir():
         return images
@@ -179,7 +178,7 @@ def list_images() -> list[dict]:
         try:
             stat = path.stat()
             relative = path.relative_to(IMG_ROOT).as_posix()
-            url = f"{PUBLIC_URL}/{relative}"
+            url = f"{public_url}/{relative}"
             images.append({"path": relative, "name": path.name, "url": url, "markdown": f"![图片]({url})", "size": stat.st_size, "mtime": stat.st_mtime})
         except OSError:
             continue
@@ -214,6 +213,12 @@ class Handler(BaseHTTPRequestHandler):
 
     def log_message(self, format: str, *args) -> None:
         super().log_message(format, *args)
+
+    def public_base_url(self) -> str:
+        forwarded_proto = self.headers.get("X-Forwarded-Proto", "").split(",", 1)[0].strip().lower()
+        scheme = forwarded_proto if forwarded_proto in {"http", "https"} else "http"
+        host = self.headers.get("X-Forwarded-Host", "").split(",", 1)[0].strip() or self.headers.get("Host", "").strip()
+        return f"{scheme}://{host}".rstrip("/") if host else "http://127.0.0.1:18080"
 
     def send_json(self, status: int, payload: dict, headers: dict[str, str] | None = None) -> None:
         data = json_bytes(payload)
@@ -268,7 +273,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/api/images":
             if not self.require_auth():
                 return
-            self.send_json(HTTPStatus.OK, {"files": list_images()})
+            self.send_json(HTTPStatus.OK, {"files": list_images(self.public_base_url())})
             return
         self.send_json(HTTPStatus.NOT_FOUND, {"error": "Not found"})
 
@@ -359,7 +364,7 @@ class Handler(BaseHTTPRequestHandler):
                 uploads = parse_multipart(self.headers.get("Content-Type", ""), body)
                 if not uploads or len(uploads) > MAX_FILES:
                     raise ValueError(f"一次最多上传 {MAX_FILES} 张图片")
-                files = self.save_uploads(uploads)
+                files = self.save_uploads(uploads, self.public_base_url())
                 self.send_json(HTTPStatus.OK, {"files": files})
             except OverflowError as error:
                 self.send_json(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, {"error": str(error)})
@@ -391,7 +396,7 @@ class Handler(BaseHTTPRequestHandler):
         except OSError as error:
             self.send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": f"删除失败：{error}"})
 
-    def save_uploads(self, uploads: list[tuple[str, bytes]]) -> list[dict]:
+    def save_uploads(self, uploads: list[tuple[str, bytes]], public_url: str) -> list[dict]:
         IMG_ROOT.mkdir(parents=True, exist_ok=True)
         now = time.localtime()
         target_dir = IMG_ROOT / f"{now.tm_year:04d}" / f"{now.tm_mon:02d}"
@@ -417,7 +422,7 @@ class Handler(BaseHTTPRequestHandler):
             with destination.open("xb") as stream:
                 stream.write(output_data)
             relative = destination.relative_to(IMG_ROOT).as_posix()
-            url = f"{PUBLIC_URL}/{relative}"
+            url = f"{public_url}/{relative}"
             saved.append({"path": relative, "name": filename, "original": original_name, "url": url, "markdown": f"![图片]({url})", "size": len(output_data)})
         return saved
 
