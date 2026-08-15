@@ -102,7 +102,19 @@ function copySelector(item, actionsClass, labels) {
   return { value, actions };
 }
 function button(text, className = "button secondary") { const node = document.createElement("button"); node.type = "button"; node.className = className; node.textContent = text; return node; }
-function imageThumb(src, alt = "") { const node = document.createElement("img"); node.className = "thumb"; node.src = src; node.alt = alt; node.loading = "lazy"; node.addEventListener("error", () => { node.removeAttribute("src"); }); return node; }
+function imageThumb(src, alt = "") {
+  const node = document.createElement("img"); node.className = "thumb"; node.alt = alt; node.loading = "lazy"; node.decoding = "async";
+  const reveal = () => node.classList.add("is-ready");
+  node.addEventListener("load", reveal, { once:true });
+  node.addEventListener("error", () => { node.removeAttribute("src"); reveal(); }, { once:true });
+  if (src) {
+    node.src = src;
+    if (node.complete) queueMicrotask(() => node.naturalWidth ? reveal() : node.dispatchEvent(new Event("error")));
+  } else {
+    reveal();
+  }
+  return node;
+}
 function setBusy(buttonNode, busy, busyText) { if (!buttonNode.dataset.idleText) buttonNode.dataset.idleText = buttonNode.textContent; buttonNode.disabled = busy; buttonNode.textContent = busy ? busyText : buttonNode.dataset.idleText; buttonNode.setAttribute("aria-busy", String(busy)); }
 function syncThemeButton() { const light = document.documentElement.dataset.theme === "light"; $("themeButton").textContent = light ? "☾" : "☀"; $("themeButton").setAttribute("aria-label", light ? "切换为深色主题" : "切换为浅色主题"); }
 
@@ -359,7 +371,7 @@ function openMoveModal(ids) {
   state.moveIds = ids; const choices = $("moveChoices"); choices.replaceChildren();
   const addChoice = (id, name, checked) => { const label = document.createElement("label"); label.className = "folder-choice"; const input = document.createElement("input"); input.type = "radio"; input.name = "moveFolder"; input.value = id || ""; input.checked = checked; const text = document.createElement("span"); text.textContent = name; label.append(input, text); choices.append(label); };
   addChoice(null, "未分类", !state.currentFolder); for (const folder of state.folders) addChoice(folder.id, folder.name, folder.id === state.currentFolder);
-  $("moveError").textContent = ""; $("moveModal").classList.remove("hidden"); $("acceptMove").focus();
+  $("moveError").textContent = ""; $("moveModal").classList.remove("hidden"); choices.querySelector("input:checked")?.focus();
 }
 function openFolderEditor(folder = null) {
   state.folderEditId = folder?.id || null; $("folderEditorTitle").textContent = folder ? "重命名分类" : "新建分类"; $("folderSubmitButton").textContent = folder ? "保存名称" : "创建分类"; $("folderName").value = folder?.name || ""; $("folderError").textContent = ""; $("folderEditorModal").classList.remove("hidden"); $("folderName").focus();
