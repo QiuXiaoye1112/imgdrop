@@ -1,7 +1,7 @@
 const ALLOWED = new Set(["jpg", "jpeg", "png", "webp", "gif", "avif"]);
 const MAX_FILE = 10 * 1024 * 1024;
 const MAX_FILES = 20;
-const state = { csrf:"", username:"", queue:[], results:[], history:[], folders:[], currentFolder:null, page:1, pageCount:1, total:0, settings:null, toastTimer:null, confirmResolver:null, preview:null, uploading:false, settingsSaving:false, historyRequest:0, foldersRequest:0, folderEditId:null, moveIds:[], moveFolderId:null };
+const state = { csrf:"", username:"", queue:[], results:[], history:[], folders:[], currentFolder:null, page:1, pageCount:1, total:0, settings:null, toastTimer:null, confirmResolver:null, preview:null, uploading:false, settingsSaving:false, historyRequest:0, historyLoaded:false, historyDirty:true, historyViewKey:"", foldersRequest:0, folderEditId:null, moveIds:[], moveFolderId:null };
 const $ = (id) => document.getElementById(id);
 
 function formatBytes(bytes) {
@@ -102,19 +102,7 @@ function copySelector(item, actionsClass, labels) {
   return { value, actions };
 }
 function button(text, className = "button secondary") { const node = document.createElement("button"); node.type = "button"; node.className = className; node.textContent = text; return node; }
-function imageThumb(src, alt = "") {
-  const node = document.createElement("img"); node.className = "thumb"; node.alt = alt; node.loading = "lazy"; node.decoding = "async";
-  const reveal = () => node.classList.add("is-ready");
-  node.addEventListener("load", reveal, { once:true });
-  node.addEventListener("error", () => { node.removeAttribute("src"); reveal(); }, { once:true });
-  if (src) {
-    node.src = src;
-    if (node.complete) queueMicrotask(() => node.naturalWidth ? reveal() : node.dispatchEvent(new Event("error")));
-  } else {
-    reveal();
-  }
-  return node;
-}
+function imageThumb(src, alt = "") { const node = document.createElement("img"); node.className = "thumb"; node.src = src; node.alt = alt; node.loading = "lazy"; node.addEventListener("error", () => { node.removeAttribute("src"); }); return node; }
 function setBusy(buttonNode, busy, busyText) { if (!buttonNode.dataset.idleText) buttonNode.dataset.idleText = buttonNode.textContent; buttonNode.disabled = busy; buttonNode.textContent = busy ? busyText : buttonNode.dataset.idleText; buttonNode.setAttribute("aria-busy", String(busy)); }
 function syncThemeButton() { const light = document.documentElement.dataset.theme === "light"; $("themeButton").textContent = light ? "☾" : "☀"; $("themeButton").setAttribute("aria-label", light ? "切换为深色主题" : "切换为浅色主题"); }
 
@@ -176,6 +164,7 @@ async function uploadAll() {
     const payload = await api("/api/upload", { method:"POST", headers:{ "X-CSRF-Token":state.csrf }, body:form });
     uploaded = true;
     state.results = payload.files || [];
+    state.historyDirty = true;
     batch.forEach((item) => URL.revokeObjectURL(item.preview));
     state.queue = state.queue.filter((item) => !batchIds.has(item.id));
     renderQueue();
@@ -245,29 +234,23 @@ function updateHistoryHeader() {
   $("historyAreaTitle").textContent = inside ? (folder?.name || "分类") : "未分类";
   setVisible("folderSection", !inside);
 }
-function beginHistoryTransition() {
-  const grid = $("historyGrid");
-  grid.setAttribute("aria-busy", "true");
-  $("refreshButton").disabled = true; $("selectAll").disabled = true;
-  $("moveSelectedButton").disabled = true; $("batchCopyButton").disabled = true; $("batchDeleteButton").disabled = true;
-}
+function historyViewKey(folderId = state.currentFolder, page = state.page) { return `${folderId || "unfiled"}:${Math.max(1, Number(page) || 1)}`; }
 function setRoute() {
   const route = location.hash.replace(/^#\//, "") || "upload"; const nextFolder = historyFolderFromRoute();
   const history = route === "history" || nextFolder !== null;
   if (history && state.currentFolder !== nextFolder) state.page = 1;
   state.currentFolder = history ? nextFolder : null;
-  if (history) beginHistoryTransition();
   setVisible("uploadView", !history); setVisible("historyView", history);
   document.querySelectorAll("[data-route]").forEach((node) => node.classList.toggle("active", node.dataset.route === (history ? "history" : "upload")));
   if (history) {
     setVisible("processingPanel", false); $("processingButton").setAttribute("aria-expanded", "false"); updateHistoryHeader();
     loadFolders().then(() => {
       if (state.currentFolder && !folderById(state.currentFolder)) { showToast("分类已被删除，已返回未分类"); location.hash = "#/history"; return; }
-      loadHistory(true, state.page);
+      if (!state.historyLoaded || state.historyDirty || state.historyViewKey !== historyViewKey()) loadHistory(true, state.page);
     }).catch((error) => {
       $("historySummary").textContent = "读取分类失败";
       $("folderGrid").replaceChildren(Object.assign(document.createElement("div"), { className:"empty", textContent:"读取失败：" + error.message }));
-      loadHistory(true, state.page);
+      if (!state.historyLoaded || state.historyDirty || state.historyViewKey !== historyViewKey()) loadHistory(true, state.page);
     });
   }
 }
@@ -302,22 +285,7 @@ function updateHistorySelection() {
   $("moveSelectedButton").disabled = selected === 0; $("batchCopyButton").disabled = selected === 0; $("batchDeleteButton").disabled = selected === 0;
 }
 async function loadHistory(updateRoute = true, requestedPage = state.page) {
-  if (updateRoute && location.hash !== "#/history") return;
-  const requestId = ++state.historyRequest; const grid = $("historyGrid"); grid.replaceChildren();
-  grid.setAttribute("aria-busy", "true"); $("refreshButton").disabled = true; $("selectAll").disabled = true; $("batchCopyButton").disabled = true; $("batchDeleteButton").disabled = true;
-  const loading = document.createElement("div"); loading.className = "empty"; loading.textContent = "正在读取历史记录…"; grid.append(loading);
-  try {
-    const payload = await api(`/api/images?page=${Math.max(1, requestedPage)}&page_size=40`); if (requestId !== state.historyRequest) return;
-    state.history = Array.isArray(payload.files) ? payload.files : []; state.page = Math.max(1, Number(payload.page) || 1); state.pageCount = Math.max(1, Number(payload.page_count) || 1); state.total = Math.max(state.history.length, Number(payload.total) || 0); updateUsage(payload.usage);
-    $("historySummary").textContent = `${state.total} 张图片 · 当前页 ${state.page}/${state.pageCount}`; $("pageText").textContent = `${state.page} / ${state.pageCount}`;
-    grid.replaceChildren(...(state.history.length ? state.history.map(historyCard) : [Object.assign(document.createElement("div"), { className:"empty", textContent:"还没有上传记录" })]));
-    $("selectAll").checked = false; $("selectAll").indeterminate = false; $("selectAll").disabled = state.history.length === 0; updateHistorySelection();
-  } catch (error) {
-    if (requestId !== state.historyRequest) return;
-    state.history = []; $("historySummary").textContent = "读取历史记录失败"; grid.replaceChildren(Object.assign(document.createElement("div"), { className:"empty", textContent:`读取失败：${error.message}` })); updateHistorySelection();
-  } finally {
-    if (requestId === state.historyRequest) { grid.setAttribute("aria-busy", "false"); $("refreshButton").disabled = false; $("prevPage").disabled = state.page <= 1; $("nextPage").disabled = state.page >= state.pageCount; }
-  }
+  return loadHistoryV2(updateRoute, requestedPage);
 }
 function selectedIds() { return Array.from(document.querySelectorAll(".history-select:checked")).map((node) => node.dataset.id); }
 function imageMoreMenuV2(item, name) {
@@ -341,9 +309,11 @@ function historyCardV2(item) {
 }
 async function loadHistoryV2(updateRoute = true, requestedPage = state.page) {
   if (updateRoute && !isHistoryRoute()) return;
-  const requestId = ++state.historyRequest; const grid = $("historyGrid"); grid.replaceChildren(); grid.setAttribute("aria-busy", "true");
+  const requestId = ++state.historyRequest; const firstLoad = !state.historyLoaded; const grid = $("historyGrid"); state.historyDirty = true; grid.setAttribute("aria-busy", "true");
   $("refreshButton").disabled = true; $("selectAll").disabled = true; $("moveSelectedButton").disabled = true; $("batchCopyButton").disabled = true; $("batchDeleteButton").disabled = true;
-  grid.append(Object.assign(document.createElement("div"), { className:"empty", textContent:"正在读取历史记录…" }));
+  if (firstLoad) {
+    grid.replaceChildren(Object.assign(document.createElement("div"), { className:"empty", textContent:"正在读取历史记录…" }));
+  }
   try {
     const folderParam = state.currentFolder || "unfiled";
     const payload = await api("/api/images?page=" + Math.max(1, requestedPage) + "&page_size=40&folder=" + encodeURIComponent(folderParam));
@@ -353,10 +323,15 @@ async function loadHistoryV2(updateRoute = true, requestedPage = state.page) {
     $("historySummary").textContent = state.currentFolder ? state.total + " 张图片" : state.total + " 张图片 · " + state.folders.length + " 个分类"; $("pageText").textContent = state.page + " / " + state.pageCount;
     const emptyText = state.currentFolder ? "这个分类还没有图片" : "未分类区域为空";
     grid.replaceChildren(...(state.history.length ? state.history.map(historyCardV2) : [Object.assign(document.createElement("div"), { className:"empty", textContent:emptyText })]));
+    state.historyLoaded = true; state.historyDirty = false; state.historyViewKey = historyViewKey(state.currentFolder, state.page);
     $("selectAll").checked = false; $("selectAll").indeterminate = false; $("selectAll").disabled = state.history.length === 0; updateHistorySelection();
   } catch (error) {
     if (requestId !== state.historyRequest) return;
-    state.history = []; $("historySummary").textContent = "读取历史记录失败"; grid.replaceChildren(Object.assign(document.createElement("div"), { className:"empty", textContent:"读取失败：" + error.message })); updateHistorySelection();
+    if (!state.historyLoaded) {
+      state.history = []; $("historySummary").textContent = "读取历史记录失败"; grid.replaceChildren(Object.assign(document.createElement("div"), { className:"empty", textContent:"读取失败：" + error.message })); updateHistorySelection();
+    } else {
+      showToast("刷新失败：" + error.message);
+    }
   } finally {
     if (requestId === state.historyRequest) { grid.setAttribute("aria-busy", "false"); $("refreshButton").disabled = false; $("prevPage").disabled = state.page <= 1; $("nextPage").disabled = state.page >= state.pageCount; }
   }
@@ -365,7 +340,7 @@ async function deleteImagesV2(ids, label = "选中的图片") {
   if (!ids.length || !await confirmAction(label + "删除后将无法恢复。")) return;
   try {
     const payload = ids.length === 1 ? await api("/api/images/" + ids[0], { method:"DELETE", headers:{ "X-CSRF-Token":state.csrf } }) : await api("/api/images/batch-delete", { method:"POST", headers:{ "Content-Type":"application/json", "X-CSRF-Token":state.csrf }, body:JSON.stringify({ ids }) });
-    updateUsage(payload.usage); showToast(ids.length === 1 ? "图片已删除" : "已删除 " + (payload.deleted ?? ids.length) + " 张图片"); await loadFolders(); await loadHistoryV2(true, state.page);
+    updateUsage(payload.usage); state.historyDirty = true; showToast(ids.length === 1 ? "图片已删除" : "已删除 " + (payload.deleted ?? ids.length) + " 张图片"); await loadFolders(); await loadHistoryV2(true, state.page);
   } catch (error) { showToast(error.message); }
 }
 async function moveImagesV2(ids, folderId) {
@@ -401,7 +376,7 @@ async function deleteFolder(folder) {
   } catch (error) { showToast(error.message); }
 }
 loadHistory = loadHistoryV2; deleteImages = deleteImagesV2;
-async function deleteImages(ids, label = "选中的图片") { if (!ids.length || !await confirmAction(`${label}删除后将无法恢复。`)) return; try { const payload = ids.length === 1 ? await api(`/api/images/${ids[0]}`, { method:"DELETE", headers:{ "X-CSRF-Token":state.csrf } }) : await api("/api/images/batch-delete", { method:"POST", headers:{ "Content-Type":"application/json", "X-CSRF-Token":state.csrf }, body:JSON.stringify({ ids }) }); updateUsage(payload.usage); showToast(ids.length === 1 ? "图片已删除" : `已删除 ${payload.deleted ?? ids.length} 张图片`); await loadHistory(true, state.page); } catch (error) { showToast(error.message); } }
+async function deleteImages(ids, label = "选中的图片") { if (!ids.length || !await confirmAction(`${label}删除后将无法恢复。`)) return; try { const payload = ids.length === 1 ? await api(`/api/images/${ids[0]}`, { method:"DELETE", headers:{ "X-CSRF-Token":state.csrf } }) : await api("/api/images/batch-delete", { method:"POST", headers:{ "Content-Type":"application/json", "X-CSRF-Token":state.csrf }, body:JSON.stringify({ ids }) }); updateUsage(payload.usage); state.historyDirty = true; showToast(ids.length === 1 ? "图片已删除" : `已删除 ${payload.deleted ?? ids.length} 张图片`); await loadHistory(true, state.page); } catch (error) { showToast(error.message); } }
 function openPreview(item) { state.preview = item; $("previewTitle").textContent = item.name; $("previewImage").src = item.url; const actions = $("previewActions"); actions.replaceChildren(); for (const [label,type] of [["复制直链","direct"],["复制 Markdown","markdown"],["复制 HTML","html"]]) { const node = button(label, "button secondary"); node.addEventListener("click", () => copyItem(item,type)); actions.append(node); } setVisible("previewModal", true); }
 
 function openAccount() { document.querySelector(".account-menu").open = false; $("newUsername").value = state.username; for (const id of ["oldPassword", "newPassword", "confirmPassword"]) $(id).value = ""; $("usernameError").textContent = ""; $("passwordError").textContent = ""; $("accountModal").classList.remove("hidden"); $("newUsername").focus(); }
