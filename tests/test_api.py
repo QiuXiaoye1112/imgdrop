@@ -97,6 +97,20 @@ def test_upload_survives_cross_filesystem_move(monkeypatch):
         assert response.json()["files"][0]["extension"] == ".png"
 
 
+def test_upload_detects_real_format_when_suffix_is_wrong():
+    with TestClient(app, base_url="https://images.example.test") as client:
+        csrf = login(client)
+        client.patch("/api/settings", headers={"X-CSRF-Token": csrf}, json={"convert_webp": False})
+        response = client.post(
+            "/api/upload",
+            headers={"X-CSRF-Token": csrf},
+            files={"files": ("wallpaper.jpg", png_bytes(), "image/jpeg")},
+        )
+
+        assert response.status_code == 200, response.text
+        assert response.json()["files"][0]["extension"] == ".png"
+
+
 def test_upload_validation_csrf_and_batch_delete():
     with TestClient(app, base_url="https://images.example.test") as client:
         csrf = login(client)

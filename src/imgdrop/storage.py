@@ -35,6 +35,13 @@ def valid_magic(extension: str, header: bytes) -> bool:
     return bool(checker and checker(header))
 
 
+def detect_extension(header: bytes) -> str | None:
+    for extension, checker in MAGIC.items():
+        if checker(header):
+            return extension
+    return None
+
+
 def safe_original_name(filename: str) -> str:
     name = Path(filename or "image").name
     return name[:255] or "image"

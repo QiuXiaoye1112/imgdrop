@@ -39,6 +39,7 @@ from .storage import (
     public_base_url,
     safe_original_name,
     safe_extension,
+    detect_extension,
     sha256_file,
     temporary_file,
     valid_magic,
@@ -170,9 +171,7 @@ def _read_patch(data: dict[str, Any]) -> dict[str, Any]:
 
 
 async def _stage_upload(upload: UploadFile) -> tuple[Path, str, int]:
-    extension = safe_extension(upload.filename or "")
-    if extension not in config.ALLOWED_EXTENSIONS:
-        raise error(f"不是允许的图片文件：{safe_original_name(upload.filename or '')}")
+    filename_extension = safe_extension(upload.filename or "")
     path = temporary_file()
     total = 0
     try:
@@ -186,8 +185,13 @@ async def _stage_upload(upload: UploadFile) -> tuple[Path, str, int]:
                     raise error(f"单张图片不能超过 {config.MAX_BYTES // 1024 // 1024} MB")
                 output.write(chunk)
         with path.open("rb") as stream:
-            if not valid_magic(extension, stream.read(128)):
-                raise error(f"不是允许的图片文件：{safe_original_name(upload.filename or '')}")
+            header = stream.read(128)
+        detected_extension = detect_extension(header)
+        if detected_extension is None:
+            raise error(f"不是允许的图片文件：{safe_original_name(upload.filename or '')}")
+        # Use the real image format for processing. This also handles images
+        # exported with a wrong filename suffix without weakening magic checks.
+        extension = filename_extension if valid_magic(filename_extension, header) else detected_extension
         return path, extension, total
     except Exception:
         path.unlink(missing_ok=True)
