@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from io import BytesIO
 from datetime import datetime, timedelta, timezone
+import errno
 from pathlib import Path
 import re
 import tempfile
@@ -12,7 +13,7 @@ from fastapi.testclient import TestClient
 from imgdrop.app import app
 from imgdrop.services.migration import reconcile
 from imgdrop.services.cleanup import cleanup
-from imgdrop import config
+from imgdrop import config, storage
 from imgdrop.database import connect, transaction
 from imgdrop.processor import process
 from imgdrop.storage import clean_relative_path
@@ -69,6 +70,31 @@ def test_server_processing_and_paginated_history():
         assert page.json()["page_size"] == 1
         assert page.json()["total"] >= 1
         assert page.json()["files"][0]["width"] == 32
+
+
+def test_upload_survives_cross_filesystem_move(monkeypatch):
+    with TestClient(app, base_url="https://images.example.test") as client:
+        csrf = login(client)
+        client.patch("/api/settings", headers={"X-CSRF-Token": csrf}, json={"convert_webp": False})
+        real_replace = storage.os.replace
+        calls = 0
+
+        def replace_with_cross_device_error(old, new):
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                raise OSError(errno.EXDEV, "Invalid cross-device link")
+            return real_replace(old, new)
+
+        monkeypatch.setattr(storage.os, "replace", replace_with_cross_device_error)
+        response = client.post(
+            "/api/upload",
+            headers={"X-CSRF-Token": csrf},
+            files={"files": ("cross-device.png", png_bytes(), "image/png")},
+        )
+
+        assert response.status_code == 200, response.text
+        assert response.json()["files"][0]["extension"] == ".png"
 
 
 def test_upload_validation_csrf_and_batch_delete():
