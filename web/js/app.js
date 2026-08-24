@@ -23,7 +23,12 @@ async function api(path, options = {}) {
 }
 function showLogin(message = "") { document.body.classList.remove("auth-checking"); setVisible("appView", false); setVisible("loginView", true); closeModals(); $("loginPassword").value = ""; if (message) $("loginError").textContent = message; }
 function showApp(me) { document.body.classList.remove("auth-checking"); setVisible("loginView", false); setVisible("appView", true); state.username = me.username; state.csrf = me.csrf; $("loginError").textContent = ""; updateUsage(me.usage); $("menuUsername").textContent = me.username; }
-function updateUsage(usage = {}) { const used = Number(usage.bytes || 0); const cap = Number(usage.capacity || 3 * 1024 ** 3); $("usageText").textContent = `${formatBytes(used)} / ${formatBytes(cap)}`; $("usageBar").style.setProperty("--usage", `${cap ? Math.min(100, used / cap * 100) : 0}%`); }
+function updateUsage(usage = {}) {
+  const used = Number(usage.bytes || 0);
+  const cap = Number(usage.capacity || 3 * 1024 ** 3);
+  if ($("usageText")) $("usageText").textContent = `${formatBytes(used)} / ${formatBytes(cap)}`;
+  if ($("usageBar")) $("usageBar").style.setProperty("--usage", `${cap ? Math.min(100, used / cap * 100) : 0}%`);
+}
 async function copyValue(value, label = "链接") {
   let fallback;
   try {
@@ -72,9 +77,15 @@ function copyText(item, type = "direct") {
   const url = imageUrl(item);
   if (type === "markdown") return item?.markdown || (url ? `![图片](${url})` : "");
   if (type === "html") return item?.html || (url ? `<img src="${url}" alt="图片">` : "");
+  if (type === "bbcode") return url ? `[img]${url}[/img]` : "";
   return url;
 }
-function copyLabel(type = "direct") { return type === "markdown" ? "Markdown" : type === "html" ? "HTML" : "图片直链"; }
+function copyLabel(type = "direct") {
+  if (type === "markdown") return "Markdown";
+  if (type === "html") return "HTML";
+  if (type === "bbcode") return "BBCode";
+  return "图片直链";
+}
 function copyItem(item, type = "direct") { return copyValue(copyText(item, type), copyLabel(type)); }
 function copySelector(item, actionsClass, labels) {
   let selected = "direct";
@@ -134,29 +145,104 @@ function addFiles(fileList) {
 }
 
 function resultCard(item) {
-  const card = document.createElement("article"); card.className = "result-item"; const top = document.createElement("div"); top.className = "result-top"; top.append(imageThumb(imageUrl(item), imageName(item))); const body = document.createElement("div"); body.className = "history-body"; const selector = copySelector(item, "result-actions", [["直链","direct"],["Markdown","markdown"],["HTML","html"]]); body.append(selector.value); top.append(body); card.append(top, selector.actions); return card;
+  const card = document.createElement("article");
+  card.className = "result-card";
+
+  // Thumbnail
+  const thumbWrap = document.createElement("div");
+  thumbWrap.className = "card-thumb-wrap";
+  const img = imageThumb(imageUrl(item), imageName(item));
+  img.className = "card-thumb";
+  thumbWrap.append(img);
+  thumbWrap.addEventListener("click", () => openPreview(item));
+
+  // Body
+  const body = document.createElement("div");
+  body.className = "card-body";
+
+  const title = document.createElement("div");
+  title.className = "card-filename";
+  title.textContent = imageName(item);
+  title.title = imageName(item);
+
+  const meta = document.createElement("div");
+  meta.className = "card-meta-text";
+  meta.textContent = `大小: ${formatBytes(imageSize(item))} · 已上传`;
+
+  let selectedFormat = "html";
+  const copyInput = document.createElement("input");
+  copyInput.type = "text";
+  copyInput.className = "card-copy-input";
+  copyInput.readOnly = true;
+  copyInput.value = copyText(item, selectedFormat);
+  copyInput.title = "点击复制，可横向滑动查看完整内容";
+  copyInput.addEventListener("click", () => {
+    copyValue(copyInput.value, copyLabel(selectedFormat));
+    copyInput.select();
+  });
+
+  body.append(title, meta, copyInput);
+
+  // Bottom format toolbar
+  const toolbar = document.createElement("div");
+  toolbar.className = "card-format-toolbar";
+
+  const formats = [
+    { type: "direct", icon: "🔗", label: "图片直链" },
+    { type: "html", icon: "</>", label: "HTML代码" },
+    { type: "markdown", icon: "M↓", label: "Markdown" }
+  ];
+
+  const buttons = formats.map(({ type, icon, label }) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "card-fmt-btn" + (type === selectedFormat ? " active" : "");
+    btn.textContent = icon;
+    btn.title = label;
+    btn.setAttribute("aria-label", label);
+    btn.addEventListener("click", () => {
+      selectedFormat = type;
+      buttons.forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      copyInput.value = copyText(item, selectedFormat);
+      copyInput.scrollLeft = 0;
+    });
+    toolbar.append(btn);
+    return btn;
+  });
+
+  card.append(thumbWrap, body, toolbar);
+  return card;
 }
-function renderResults() { const grid = $("resultGrid"); grid.replaceChildren(...state.results.map(resultCard)); setVisible("resultSection", state.results.length > 0); }
+
+function renderResults() {
+  const grid = $("resultGrid");
+  grid.replaceChildren(...state.results.map(resultCard));
+  setVisible("resultSection", state.results.length > 0);
+}
 async function uploadAll() {
   if (!state.queue.length || state.uploading) return;
   const batch = [...state.queue]; const batchIds = new Set(batch.map((item) => item.id));
-  state.uploading = true; state.results = []; renderResults(); setStatus("正在上传并处理图片…"); batch.forEach((item) => { item.status = "处理中"; }); renderQueue();
+  state.uploading = true; setStatus("正在上传并处理图片…"); batch.forEach((item) => { item.status = "处理中"; }); renderQueue();
   let uploaded = false;
   try {
     const form = new FormData(); batch.forEach((item) => form.append("files", item.file, item.file.name));
     const payload = await api("/api/upload", { method:"POST", headers:{ "X-CSRF-Token":state.csrf }, body:form });
     uploaded = true;
-    state.results = payload.files || [];
+    const newFiles = Array.isArray(payload.files) ? payload.files : [];
     state.historyDirty = true;
     batch.forEach((item) => URL.revokeObjectURL(item.preview));
     state.queue = state.queue.filter((item) => !batchIds.has(item.id));
     renderQueue();
+    const existingIds = new Set(state.results.map((item) => item.id));
+    const uniqueNew = newFiles.filter((item) => !existingIds.has(item.id));
+    state.results = [...uniqueNew, ...state.results];
     renderResults();
     updateUsage(payload.usage);
-    setStatus(`上传完成 ${state.results.length} 张`, false);
+    setStatus("");
     const mode = state.settings?.auto_copy;
-    if (mode && mode !== "off") {
-      const text = state.results.map((item) => mode === "markdown" ? item.markdown : mode === "html" ? item.html : item.url).join("\n");
+    if (mode && mode !== "off" && uniqueNew.length > 0) {
+      const text = uniqueNew.map((item) => mode === "markdown" ? item.markdown : mode === "html" ? item.html : item.url).join("\n");
       await copyValue(text, "结果");
     }
   } catch (error) {
@@ -211,12 +297,15 @@ async function loadFolders() {
 }
 function updateHistoryHeader() {
   const folder = folderById(state.currentFolder); const inside = Boolean(state.currentFolder);
-  $("historyTitle").textContent = inside ? "历史上传 / " + (folder?.name || "分类") : "历史上传";
-  $("historyBackButton").textContent = inside ? "返回上一级" : "返回上传";
-  $("historyBackButton").href = inside ? "#/history" : "#/upload";
-  $("newFolderButton").textContent = inside ? "重命名" : "＋ 新建分类";
-  $("historyAreaTitle").textContent = inside ? (folder?.name || "分类") : "未分类";
+  if ($("historyTitle")) $("historyTitle").textContent = inside ? "历史上传 / " + (folder?.name || "分类") : "历史上传";
+  if ($("historyBackButton")) {
+    $("historyBackButton").textContent = "返回上传";
+    $("historyBackButton").href = "#/upload";
+  }
+  if ($("newFolderButton")) $("newFolderButton").textContent = "＋ 新建分类";
+  if ($("historyAreaTitle")) $("historyAreaTitle").textContent = inside ? (folder?.name || "分类") : "未分类图片";
   setVisible("folderSection", !inside);
+  setVisible("folderInsideActions", inside);
 }
 function historyViewKey(folderId = state.currentFolder, page = state.page) { return `${folderId || "unfiled"}:${Math.max(1, Number(page) || 1)}`; }
 function restoreHistoryThumbs() {
@@ -310,17 +399,30 @@ async function loadHistoryV2(updateRoute = true, requestedPage = state.page, rep
     const folderParam = state.currentFolder || "unfiled";
     const payload = await api("/api/images?page=" + Math.max(1, requestedPage) + "&page_size=40&folder=" + encodeURIComponent(folderParam));
     if (requestId !== state.historyRequest) return;
-    state.history = Array.isArray(payload.files) ? payload.files : []; state.page = Math.max(1, Number(payload.page) || 1); state.pageCount = Math.max(1, Number(payload.page_count) || 1); state.total = Math.max(state.history.length, Number(payload.total) || 0);
-    updateUsage(payload.usage); updateHistoryHeader();
-    $("historySummary").textContent = state.currentFolder ? state.total + " 张图片" : state.total + " 张图片 · " + state.folders.length + " 个分类"; $("pageText").textContent = state.page + " / " + state.pageCount;
+    state.history = Array.isArray(payload.files) ? payload.files : [];
+    state.page = Math.max(1, Number(payload.page) || 1);
+    state.pageCount = Math.max(1, Number(payload.page_count) || 1);
+    state.total = Math.max(state.history.length, Number(payload.total) || 0);
+    updateUsage(payload.usage);
+    updateHistoryHeader();
+    if ($("historySummary")) $("historySummary").textContent = state.currentFolder ? state.total + " 张图片" : state.total + " 张图片 · " + state.folders.length + " 个分类";
+    if ($("pageText")) $("pageText").textContent = state.page + " / " + state.pageCount;
     const emptyText = state.currentFolder ? "这个分类还没有图片" : "未分类区域为空";
     grid.replaceChildren(...(state.history.length ? state.history.map(historyCardV2) : [Object.assign(document.createElement("div"), { className:"empty", textContent:emptyText })]));
-    state.historyLoaded = true; state.historyDirty = false; state.historyViewKey = historyViewKey(state.currentFolder, state.page);
-    $("selectAll").checked = false; $("selectAll").indeterminate = false; $("selectAll").disabled = state.history.length === 0; updateHistorySelection();
+    state.historyLoaded = true;
+    state.historyDirty = false;
+    state.historyViewKey = historyViewKey(state.currentFolder, state.page);
+    $("selectAll").checked = false;
+    $("selectAll").indeterminate = false;
+    $("selectAll").disabled = state.history.length === 0;
+    updateHistorySelection();
   } catch (error) {
     if (requestId !== state.historyRequest) return;
     if (!state.historyLoaded || replaceStale) {
-      state.history = []; $("historySummary").textContent = "读取历史记录失败"; grid.replaceChildren(Object.assign(document.createElement("div"), { className:"empty", textContent:"读取失败：" + error.message })); updateHistorySelection();
+      state.history = [];
+      if ($("historySummary")) $("historySummary").textContent = "读取历史记录失败";
+      grid.replaceChildren(Object.assign(document.createElement("div"), { className:"empty", textContent:"读取失败：" + error.message }));
+      updateHistorySelection();
     } else {
       showToast("刷新失败：" + error.message);
     }
@@ -369,7 +471,22 @@ async function deleteFolder(folder) {
 }
 loadHistory = loadHistoryV2; deleteImages = deleteImagesV2;
 async function deleteImages(ids, label = "选中的图片") { if (!ids.length || !await confirmAction(`${label}删除后将无法恢复。`)) return; try { const payload = ids.length === 1 ? await api(`/api/images/${ids[0]}`, { method:"DELETE", headers:{ "X-CSRF-Token":state.csrf } }) : await api("/api/images/batch-delete", { method:"POST", headers:{ "Content-Type":"application/json", "X-CSRF-Token":state.csrf }, body:JSON.stringify({ ids }) }); updateUsage(payload.usage); state.historyDirty = true; showToast(ids.length === 1 ? "图片已删除" : `已删除 ${payload.deleted ?? ids.length} 张图片`); await loadHistory(true, state.page); } catch (error) { showToast(error.message); } }
-function openPreview(item) { state.preview = item; $("previewTitle").textContent = item.name; $("previewImage").src = item.url; const actions = $("previewActions"); actions.replaceChildren(); for (const [label,type] of [["复制直链","direct"],["复制 Markdown","markdown"],["复制 HTML","html"]]) { const node = button(label, "button secondary"); node.addEventListener("click", () => copyItem(item,type)); actions.append(node); } setVisible("previewModal", true); }
+function openPreview(item) {
+  state.preview = item;
+  $("previewTitle").textContent = imageName(item);
+  $("previewImage").src = imageUrl(item);
+  const actions = $("previewActions");
+  actions.replaceChildren();
+  for (const [label, type] of [["复制直链", "direct"], ["复制 Markdown", "markdown"], ["复制 HTML", "html"]]) {
+    const node = button(label, "button secondary");
+    node.addEventListener("click", () => copyItem(item, type));
+    actions.append(node);
+  }
+  const openNew = button("打开原图", "button primary");
+  openNew.addEventListener("click", () => window.open(imageUrl(item), "_blank"));
+  actions.append(openNew);
+  setVisible("previewModal", true);
+}
 
 function openAccount() { document.querySelector(".account-menu").open = false; $("newUsername").value = state.username; for (const id of ["oldPassword", "newPassword", "confirmPassword"]) $(id).value = ""; $("usernameError").textContent = ""; $("passwordError").textContent = ""; $("accountModal").classList.remove("hidden"); $("newUsername").focus(); }
 function closeModals() { if (state.confirmResolver) finishConfirm(false); document.querySelectorAll(".modal").forEach((node) => node.classList.add("hidden")); document.querySelectorAll(".account-menu").forEach((node) => { node.open = false; }); $("previewImage").removeAttribute("src"); state.preview = null; }
@@ -381,7 +498,7 @@ async function submitPassword(event) { event.preventDefault(); const submit = ev
 $("loginForm").addEventListener("submit", async (event) => { event.preventDefault(); const submit = event.submitter || event.currentTarget.querySelector("button[type=submit]"); if (submit.disabled) return; $("loginError").textContent = ""; setBusy(submit, true, "正在登录…"); try { const me = await api("/api/login", { method:"POST", headers:{ "Content-Type":"application/json" }, body:JSON.stringify({ username:$("loginUsername").value.trim(), password:$("loginPassword").value }) }); showApp(me); location.hash = "#/upload"; setRoute(); await loadSettings(); await loadFolders(); } catch (error) { $("loginError").textContent = error.message; } finally { setBusy(submit, false, "正在登录…"); } });
 $("logoutButton").addEventListener("click", async (event) => { const submit = event.currentTarget; if (submit.disabled) return; setBusy(submit, true, "正在退出…"); try { await api("/api/logout", { method:"POST", headers:{ "X-CSRF-Token":state.csrf } }); } catch (_) {} finally { setBusy(submit, false, "正在退出…"); showLogin(); } });
 $("accountButton").addEventListener("click", openAccount); $("usernameForm").addEventListener("submit", submitUsername); $("passwordForm").addEventListener("submit", submitPassword);
-$("newFolderButton").addEventListener("click", () => openFolderEditor(folderById(state.currentFolder))); $("folderForm").addEventListener("submit", submitFolder);
+$("newFolderButton").addEventListener("click", () => openFolderEditor(null)); $("folderRenameButton")?.addEventListener("click", () => openFolderEditor(folderById(state.currentFolder))); $("folderForm").addEventListener("submit", submitFolder);
 $("cancelMove").addEventListener("click", closeModals); $("acceptMove").addEventListener("click", () => { const selected = document.querySelector("input[name=moveFolder]:checked"); if (!selected) { showToast("请选择目标分类"); return; } moveImagesV2(state.moveIds, selected.value || null); }); $("moveSelectedButton").addEventListener("click", () => { const ids = selectedIds(); if (ids.length) openMoveModal(ids); });
 $("themeButton").addEventListener("click", () => { const next = document.documentElement.dataset.theme === "light" ? "dark" : "light"; document.documentElement.dataset.theme = next; localStorage.setItem("imgdrop-theme", next); syncThemeButton(); }); syncThemeButton();
 $("processingButton").setAttribute("aria-expanded", "false");

@@ -207,7 +207,7 @@ def _folder_payloads(connection) -> list[dict]:
     rows = connection.execute(
         """SELECT f.*, COUNT(i.id) AS image_count
            FROM folders f LEFT JOIN images i ON i.folder_id = f.id
-           GROUP BY f.id ORDER BY f.name COLLATE NOCASE ASC, f.created_at ASC"""
+           GROUP BY f.id ORDER BY f.created_at ASC, f.id ASC"""
     ).fetchall()
     return [folder_row(row, row["image_count"]) for row in rows]
 
