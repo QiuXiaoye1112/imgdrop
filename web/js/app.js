@@ -107,30 +107,13 @@ function setBusy(buttonNode, busy, busyText) { if (!buttonNode.dataset.idleText)
 function syncThemeButton() { const light = document.documentElement.dataset.theme === "light"; $("themeButton").textContent = light ? "☾" : "☀"; $("themeButton").setAttribute("aria-label", light ? "切换为深色主题" : "切换为浅色主题"); }
 
 function renderQueue() {
-  const grid = $("queueGrid"); grid.replaceChildren(); setVisible("queueSection", state.queue.length > 0); $("queueCount").textContent = state.queue.length;
-  for (const item of state.queue) {
-    const card = document.createElement("article"); card.className = "queue-item"; card.append(imageThumb(item.preview, ""));
-    const body = document.createElement("div"); const name = document.createElement("strong"); name.className = "item-title"; name.textContent = item.file.name; const meta = document.createElement("span"); meta.className = "item-meta"; meta.textContent = `${formatBytes(item.file.size)} · ${ext(item.file).toUpperCase()} · ${item.status || "等待上传"}`; body.append(name, meta);
-    const remove = button("×", "remove-button"); remove.disabled = state.uploading; remove.setAttribute("aria-label", `移除 ${item.file.name}`); remove.addEventListener("click", () => { if (state.uploading) return; URL.revokeObjectURL(item.preview); state.queue = state.queue.filter((candidate) => candidate.id !== item.id); renderQueue(); }); card.append(body, remove); grid.append(card);
-  }
-  $("uploadButton").disabled = state.queue.length === 0 || state.uploading;
-  $("uploadButton").textContent = state.uploading ? "正在上传…" : "开始上传";
   $("chooseButton").disabled = state.uploading;
-  $("clearQueueButton").disabled = state.uploading || state.queue.length === 0;
   $("dropZone").classList.toggle("is-disabled", state.uploading);
   $("dropZone").setAttribute("aria-disabled", String(state.uploading));
-  renderUploadFolderSelect();
-}
-function renderUploadFolderSelect() {
-  const select = $("uploadFolder"); if (!select) return;
-  const selected = select.value; select.replaceChildren(new Option("未分类", ""));
-  for (const folder of state.folders) select.append(new Option(folder.name, folder.id));
-  select.value = state.folders.some((folder) => folder.id === selected) ? selected : "";
-  select.disabled = state.uploading;
 }
 function addFiles(fileList) {
   if (state.uploading) { showToast("正在上传，请稍后再添加图片"); return; }
-  const existing = new Set(state.queue.map((item) => `${item.file.name}:${item.file.size}:${item.file.lastModified}`));
+  const existing = new Set();
   const skipped = { invalid:0, tooLarge:0, duplicate:0, overflow:0 };
   for (const file of Array.from(fileList || [])) {
     const identity = `${file.name}:${file.size}:${file.lastModified}`;
@@ -147,6 +130,7 @@ function addFiles(fileList) {
   if (skipped.overflow) notices.push(`${skipped.overflow} 个超过 20 张限制`);
   if (notices.length) showToast(`已跳过：${notices.join("，")}`);
   renderQueue();
+  if (state.queue.length) void uploadAll();
 }
 
 function resultCard(item) {
@@ -160,7 +144,6 @@ async function uploadAll() {
   let uploaded = false;
   try {
     const form = new FormData(); batch.forEach((item) => form.append("files", item.file, item.file.name));
-    if ($("uploadFolder").value) form.append("folder_id", $("uploadFolder").value);
     const payload = await api("/api/upload", { method:"POST", headers:{ "X-CSRF-Token":state.csrf }, body:form });
     uploaded = true;
     state.results = payload.files || [];
@@ -178,7 +161,8 @@ async function uploadAll() {
     }
   } catch (error) {
     if (!uploaded) {
-      state.queue.filter((item) => batchIds.has(item.id)).forEach((item) => { item.status = "失败，可重试"; });
+      batch.forEach((item) => URL.revokeObjectURL(item.preview));
+      state.queue = state.queue.filter((item) => !batchIds.has(item.id));
       setStatus(`上传失败：${error.message}`, true);
     }
   } finally {
@@ -223,7 +207,7 @@ async function loadFolders() {
   const requestId = ++state.foldersRequest; const payload = await api("/api/folders");
   if (requestId !== state.foldersRequest) return;
   state.folders = Array.isArray(payload.folders) ? payload.folders : [];
-  renderUploadFolderSelect(); renderFolderGrid();
+  renderFolderGrid();
 }
 function updateHistoryHeader() {
   const folder = folderById(state.currentFolder); const inside = Boolean(state.currentFolder);
@@ -405,7 +389,7 @@ $("processingButton").addEventListener("click", () => { const opening = $("proce
 $("closeProcessingButton").addEventListener("click", () => { setVisible("processingPanel", false); $("processingButton").setAttribute("aria-expanded", "false"); $("uploadCard").scrollIntoView({ behavior:"smooth", block:"start" }); });
 $("processingForm").addEventListener("submit", saveSettings); $("webpQuality").addEventListener("input", () => { $("qualityOutput").textContent = $("webpQuality").value; });
 for (const id of ["convertWebp", "watermarkEnabled", "autoDeleteEnabled"]) $(id).addEventListener("change", syncSettingsControls);
-$("chooseButton").addEventListener("click", () => { if (!state.uploading) $("fileInput").click(); }); $("fileInput").addEventListener("change", () => { addFiles($("fileInput").files); $("fileInput").value = ""; }); $("clearQueueButton").addEventListener("click", () => { if (state.uploading) return; state.queue.forEach((item) => URL.revokeObjectURL(item.preview)); state.queue = []; renderQueue(); setStatus(""); }); $("uploadButton").addEventListener("click", uploadAll);
+$("chooseButton").addEventListener("click", () => { if (!state.uploading) $("fileInput").click(); }); $("fileInput").addEventListener("change", () => { addFiles($("fileInput").files); $("fileInput").value = ""; });
 const drop = $("dropZone"); ["dragenter","dragover"].forEach((eventName) => drop.addEventListener(eventName, (event) => { event.preventDefault(); if (!state.uploading) drop.classList.add("dragover"); })); ["dragleave","drop"].forEach((eventName) => drop.addEventListener(eventName, (event) => { event.preventDefault(); drop.classList.remove("dragover"); if (eventName === "drop") addFiles(event.dataTransfer.files); })); drop.addEventListener("click", (event) => { if (!state.uploading && !event.target.closest("button")) $("fileInput").click(); }); drop.addEventListener("keydown", (event) => { if (!state.uploading && (event.key === "Enter" || event.key === " ") && event.target === drop) { event.preventDefault(); $("fileInput").click(); } }); document.addEventListener("paste", (event) => { const files = event.clipboardData?.files; if (files?.length) addFiles(files); });
 $("refreshButton").addEventListener("click", () => loadHistory(true, state.page)); $("prevPage").addEventListener("click", () => { if (state.page > 1) loadHistory(true, state.page - 1, true); }); $("nextPage").addEventListener("click", () => { if (state.page < state.pageCount) loadHistory(true, state.page + 1, true); }); $("selectAll").addEventListener("change", (event) => { document.querySelectorAll(".history-select").forEach((node) => { node.checked = event.target.checked; }); updateHistorySelection(); }); $("batchDeleteButton").addEventListener("click", () => { const ids = selectedIds(); if (ids.length) deleteImages(ids, `${ids.length} 张图片`); else showToast("请先选择图片"); });
 document.querySelectorAll(".modal-close").forEach((node) => node.addEventListener("click", closeModals)); $("cancelConfirm").addEventListener("click", () => finishConfirm(false)); $("acceptConfirm").addEventListener("click", () => finishConfirm(true)); document.querySelectorAll(".modal").forEach((node) => node.addEventListener("click", (event) => { if (event.target === node) { if (node.id === "confirmModal") finishConfirm(false); else closeModals(); } })); document.addEventListener("keydown", (event) => { if (event.key === "Escape") { if (!$("confirmModal").classList.contains("hidden")) finishConfirm(false); else closeModals(); } }); window.addEventListener("hashchange", setRoute);
