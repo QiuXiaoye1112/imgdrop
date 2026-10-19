@@ -7,7 +7,7 @@
   <link rel="icon" type="image/png" href="/avatar.png">
   <link rel="apple-touch-icon" href="/avatar.png">
   <title>ImgDrop · 极简图片图床</title>
-  <link rel="stylesheet" href="/css/app.css?v=2026082511">
+  <link rel="stylesheet" href="/css/app.css?v=2026101901">
   <script src="/js/theme-boot.js?v=2026082511"></script>
 </head>
 <body class="auth-checking">
@@ -110,6 +110,11 @@
           </div>
 
           <p id="uploadStatus" class="status" role="status"></p>
+          <div id="batchCopyPanel" class="hidden">
+            <p id="batchCopyMessage" class="status" role="status"></p>
+            <textarea id="batchCopyText" class="card-copy-input batch-copy-text" rows="3" readonly aria-label="本次上传的复制内容"></textarea>
+            <button id="batchCopyButton" class="button secondary" type="button">复制本次结果</button>
+          </div>
         </section>
 
         <section id="resultSection" class="result-section hidden">
@@ -159,14 +164,18 @@
             </fieldset>
             <fieldset class="setting-group">
               <legend>自动化与生命周期</legend>
-              <label class="setting-field">上传后自动复制到剪贴板
+              <label class="toggle-row">
+                <input id="autoCopyEnabled" type="checkbox">
+                <span><strong>上传后自动复制</strong><small>上传成功后复制链接到剪贴板；关闭后不自动复制</small></span>
+              </label>
+              <label class="setting-field">复制格式
                 <select id="autoCopy">
-                  <option value="off">关闭自动复制</option>
                   <option value="direct">图片直链 (URL)</option>
                   <option value="markdown">Markdown 格式</option>
                   <option value="html">HTML 标签格式</option>
                 </select>
               </label>
+              <p class="status">修改后请点击下方“保存处理设置”。</p>
               <div class="retention-row">
                 <label class="toggle-row">
                   <input id="autoDeleteEnabled" type="checkbox">
@@ -327,6 +336,6 @@
   </div>
 
   <div id="toast" class="toast" role="status"></div>
-  <script src="/js/app.js?v=2026082511" defer></script>
+  <script src="/js/app.js?v=2026101901" defer></script>
 </body>
 </html>
