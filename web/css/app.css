@@ -634,6 +634,17 @@ input:focus, select:focus {
   transition: all 0.15s ease;
 }
 
+.batch-copy-text {
+  height: auto;
+  padding: 8px 10px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  cursor: text;
+  resize: vertical;
+  margin-bottom: 8px;
+}
+
 .card-copy-input:hover,
 .card-copy-input:focus {
   color: #ffffff;

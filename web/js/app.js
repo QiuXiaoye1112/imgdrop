@@ -29,29 +29,70 @@ function updateUsage(usage = {}) {
   if ($("usageText")) $("usageText").textContent = `${formatBytes(used)} / ${formatBytes(cap)}`;
   if ($("usageBar")) $("usageBar").style.setProperty("--usage", `${cap ? Math.min(100, used / cap * 100) : 0}%`);
 }
-async function copyValue(value, label = "链接") {
-  let fallback;
+function legacyCopy(value) {
+  const active = document.activeElement;
+  const selection = document.getSelection();
+  const ranges = selection ? Array.from({ length:selection.rangeCount }, (_, i) => selection.getRangeAt(i).cloneRange()) : [];
+  const fallback = document.createElement("textarea");
+  try {
+    fallback.value = value;
+    fallback.setAttribute("readonly", "");
+    fallback.style.position = "fixed";
+    fallback.style.opacity = "0";
+    document.body.append(fallback);
+    fallback.focus();
+    fallback.select();
+    return document.execCommand("copy");
+  } catch (_) {
+    return false;
+  } finally {
+    fallback.remove();
+    active?.focus({ preventScroll:true });
+    if (selection) { selection.removeAllRanges(); ranges.forEach((range) => selection.addRange(range)); }
+  }
+}
+async function copyValue(value, label = "链接", notify = true) {
+  let copied = false;
   try {
     if (navigator.clipboard?.writeText) {
       await navigator.clipboard.writeText(value);
-    } else {
-      fallback = document.createElement("textarea");
-      fallback.value = value;
-      fallback.setAttribute("readonly", "");
-      fallback.style.position = "fixed";
-      fallback.style.opacity = "0";
-      document.body.append(fallback);
-      fallback.select();
-      if (!document.execCommand("copy")) throw new Error("copy failed");
+      copied = true;
     }
-    showToast(`${label}已复制`);
-    return true;
+  } catch (_) { /* Try the compatibility path after a rejected API write too. */ }
+  if (!copied) copied = legacyCopy(value);
+  if (notify) showToast(copied ? `${label}已复制` : "自动复制受限，请选择链接后手动复制");
+  return copied;
+}
+function beginAutoCopy(mode) {
+  if (!mode || mode === "off") return null;
+  // Start the clipboard operation before upload's await loses user activation.
+  // Safari accepts a promise-backed ClipboardItem for asynchronously produced text.
+  if (!navigator.clipboard?.write || typeof ClipboardItem === "undefined" || navigator.userActivation?.isActive === false) return null;
+  let resolveText, rejectText;
+  const text = new Promise((resolve, reject) => { resolveText = resolve; rejectText = reject; });
+  const data = text.then((value) => new Blob([value], { type:"text/plain" }));
+  void data.catch(() => {});
+  try {
+    const result = Promise.resolve(navigator.clipboard.write([new ClipboardItem({ "text/plain":data })])).then(() => true, () => false);
+    return { result, resolve:resolveText, cancel:() => rejectText(new Error("上传未完成")) };
   } catch (_) {
-    showToast("浏览器拒绝了剪贴板权限，请手动复制");
-    return false;
-  } finally {
-    fallback?.remove();
+    rejectText(new Error("浏览器不支持延迟复制"));
+    return null;
   }
+}
+async function finishAutoCopy(pending, files, mode) {
+  const text = files.map((item) => copyText(item, mode)).join("\n");
+  const input = $("batchCopyText");
+  const message = $("batchCopyMessage");
+  input.value = text;
+  $("batchCopyButton").textContent = `复制本次${copyLabel(mode)}`;
+  setVisible("batchCopyPanel", true);
+  message.textContent = "上传成功，正在复制…";
+  let copied = false;
+  if (pending) { pending.resolve(text); copied = await pending.result; }
+  if (!copied) copied = await copyValue(text, copyLabel(mode), false);
+  message.textContent = copied ? `上传成功，${copyLabel(mode)}已复制` : "上传成功，浏览器限制了自动复制，请点击下方按钮；仍失败时可选中文字手动复制。";
+  if (copied) showToast(`${copyLabel(mode)}已复制`);
 }
 function imageUrl(item) {
   if (item?.url) return String(item.url);
@@ -225,6 +266,9 @@ async function uploadAll() {
   const batch = [...state.queue]; const batchIds = new Set(batch.map((item) => item.id));
   state.uploading = true; setStatus("正在上传并处理图片…"); batch.forEach((item) => { item.status = "处理中"; }); renderQueue();
   let uploaded = false;
+  const mode = state.settings?.auto_copy;
+  const pendingCopy = beginAutoCopy(mode);
+  setVisible("batchCopyPanel", false);
   try {
     const form = new FormData(); batch.forEach((item) => form.append("files", item.file, item.file.name));
     const payload = await api("/api/upload", { method:"POST", headers:{ "X-CSRF-Token":state.csrf }, body:form });
@@ -240,12 +284,13 @@ async function uploadAll() {
     renderResults();
     updateUsage(payload.usage);
     setStatus("");
-    const mode = state.settings?.auto_copy;
     if (mode && mode !== "off" && uniqueNew.length > 0) {
-      const text = uniqueNew.map((item) => mode === "markdown" ? item.markdown : mode === "html" ? item.html : item.url).join("\n");
-      await copyValue(text, "结果");
+      await finishAutoCopy(pendingCopy, uniqueNew, mode);
+    } else {
+      pendingCopy?.cancel();
     }
   } catch (error) {
+    pendingCopy?.cancel();
     if (!uploaded) {
       batch.forEach((item) => URL.revokeObjectURL(item.preview));
       state.queue = state.queue.filter((item) => !batchIds.has(item.id));
@@ -339,6 +384,7 @@ function setRoute() {
 }
 async function loadSettings() { try { state.settings = await api("/api/settings"); fillSettings(); } catch (error) { $("processingError").textContent = error.message; } }
 function syncSettingsControls() {
+  $("autoCopy").disabled = !$("autoCopyEnabled").checked;
   $("webpQuality").disabled = !$("convertWebp").checked;
   for (const id of ["watermarkText", "watermarkSite", "watermarkUsername"]) $(id).disabled = !$("watermarkEnabled").checked;
   $("autoDeleteDays").disabled = !$("autoDeleteEnabled").checked;
@@ -347,12 +393,14 @@ function fillSettings() {
   const s = state.settings || {};
   $("convertWebp").checked = !!s.convert_webp; $("webpQuality").value = s.webp_quality || 85; $("qualityOutput").textContent = s.webp_quality || 85;
   $("stripMetadata").checked = s.strip_metadata !== false; $("watermarkEnabled").checked = !!s.watermark_enabled; $("watermarkSite").checked = !!s.watermark_site_enabled; $("watermarkUsername").checked = !!s.watermark_username_enabled; $("watermarkText").value = s.watermark_text || "";
-  $("autoCopy").value = s.auto_copy || "off"; $("autoDeleteEnabled").checked = !!s.auto_delete_enabled; $("autoDeleteDays").value = s.auto_delete_days || 30;
+  $("autoCopyEnabled").checked = !!s.auto_copy && s.auto_copy !== "off";
+  $("autoCopy").value = s.auto_copy && s.auto_copy !== "off" ? s.auto_copy : "direct";
+  $("autoDeleteEnabled").checked = !!s.auto_delete_enabled; $("autoDeleteDays").value = s.auto_delete_days || 30;
   syncSettingsControls();
 }
 async function saveSettings(event) {
   event.preventDefault(); if (state.settingsSaving) return; state.settingsSaving = true; $("processingError").textContent = ""; setBusy($("saveProcessingButton"), true, "正在保存…");
-  const data = { convert_webp:$("convertWebp").checked, webp_quality:Number($("webpQuality").value), strip_metadata:$("stripMetadata").checked, watermark_enabled:$("watermarkEnabled").checked, watermark_site_enabled:$("watermarkSite").checked, watermark_username_enabled:$("watermarkUsername").checked, watermark_text:$("watermarkText").value.trim(), auto_copy:$("autoCopy").value, auto_delete_enabled:$("autoDeleteEnabled").checked, auto_delete_days:Number($("autoDeleteDays").value) };
+  const data = { convert_webp:$("convertWebp").checked, webp_quality:Number($("webpQuality").value), strip_metadata:$("stripMetadata").checked, watermark_enabled:$("watermarkEnabled").checked, watermark_site_enabled:$("watermarkSite").checked, watermark_username_enabled:$("watermarkUsername").checked, watermark_text:$("watermarkText").value.trim(), auto_copy:$("autoCopyEnabled").checked ? $("autoCopy").value : "off", auto_delete_enabled:$("autoDeleteEnabled").checked, auto_delete_days:Number($("autoDeleteDays").value) };
   try { state.settings = await api("/api/settings", { method:"PATCH", headers:{ "Content-Type":"application/json", "X-CSRF-Token":state.csrf }, body:JSON.stringify(data) }); fillSettings(); showToast("图片处理设置已保存"); }
   catch (error) { $("processingError").textContent = error.message; }
   finally { state.settingsSaving = false; setBusy($("saveProcessingButton"), false, "正在保存…"); }
@@ -505,8 +553,18 @@ $("processingButton").setAttribute("aria-expanded", "false");
 $("processingButton").addEventListener("click", () => { const opening = $("processingPanel").classList.contains("hidden"); setVisible("processingPanel", opening); $("processingButton").setAttribute("aria-expanded", String(opening)); if (opening) $("processingPanel").scrollIntoView({ behavior:"smooth", block:"start" }); });
 $("closeProcessingButton").addEventListener("click", () => { setVisible("processingPanel", false); $("processingButton").setAttribute("aria-expanded", "false"); $("uploadCard").scrollIntoView({ behavior:"smooth", block:"start" }); });
 $("processingForm").addEventListener("submit", saveSettings); $("webpQuality").addEventListener("input", () => { $("qualityOutput").textContent = $("webpQuality").value; });
-for (const id of ["convertWebp", "watermarkEnabled", "autoDeleteEnabled"]) $(id).addEventListener("change", syncSettingsControls);
+for (const id of ["convertWebp", "watermarkEnabled", "autoDeleteEnabled", "autoCopyEnabled"]) $(id).addEventListener("change", syncSettingsControls);
 $("chooseButton").addEventListener("click", () => { if (!state.uploading) $("fileInput").click(); }); $("fileInput").addEventListener("change", () => { addFiles($("fileInput").files); $("fileInput").value = ""; });
+$("batchCopyButton").addEventListener("click", async () => {
+  const input = $("batchCopyText");
+  if (await copyValue(input.value, "本次结果", false)) {
+    $("batchCopyMessage").textContent = "本次上传结果已复制";
+    showToast("本次上传结果已复制");
+  } else {
+    input.focus(); input.select();
+    $("batchCopyMessage").textContent = "已选中本次结果，请按 Ctrl+C / ⌘C 或长按复制。";
+  }
+});
 const drop = $("dropZone"); ["dragenter","dragover"].forEach((eventName) => drop.addEventListener(eventName, (event) => { event.preventDefault(); if (!state.uploading) drop.classList.add("dragover"); })); ["dragleave","drop"].forEach((eventName) => drop.addEventListener(eventName, (event) => { event.preventDefault(); drop.classList.remove("dragover"); if (eventName === "drop") addFiles(event.dataTransfer.files); })); drop.addEventListener("click", (event) => { if (!state.uploading && !event.target.closest("button")) $("fileInput").click(); }); drop.addEventListener("keydown", (event) => { if (!state.uploading && (event.key === "Enter" || event.key === " ") && event.target === drop) { event.preventDefault(); $("fileInput").click(); } }); document.addEventListener("paste", (event) => { const files = event.clipboardData?.files; if (files?.length) addFiles(files); });
 $("refreshButton").addEventListener("click", () => loadHistory(true, state.page)); $("prevPage").addEventListener("click", () => { if (state.page > 1) loadHistory(true, state.page - 1, true); }); $("nextPage").addEventListener("click", () => { if (state.page < state.pageCount) loadHistory(true, state.page + 1, true); }); $("selectAll").addEventListener("change", (event) => { document.querySelectorAll(".history-select").forEach((node) => { node.checked = event.target.checked; }); updateHistorySelection(); }); $("batchDeleteButton").addEventListener("click", () => { const ids = selectedIds(); if (ids.length) deleteImages(ids, `${ids.length} 张图片`); else showToast("请先选择图片"); });
 document.querySelectorAll(".modal-close").forEach((node) => node.addEventListener("click", closeModals)); $("cancelConfirm").addEventListener("click", () => finishConfirm(false)); $("acceptConfirm").addEventListener("click", () => finishConfirm(true)); document.querySelectorAll(".modal").forEach((node) => node.addEventListener("click", (event) => { if (event.target === node) { if (node.id === "confirmModal") finishConfirm(false); else closeModals(); } })); document.addEventListener("keydown", (event) => { if (event.key === "Escape") { if (!$("confirmModal").classList.contains("hidden")) finishConfirm(false); else closeModals(); } }); window.addEventListener("hashchange", setRoute);
