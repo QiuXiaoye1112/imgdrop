@@ -85,7 +85,8 @@ async function finishAutoCopy(pending, files, mode) {
   const input = $("batchCopyText");
   const message = $("batchCopyMessage");
   input.value = text;
-  $("batchCopyButton").textContent = `复制本次${copyLabel(mode)}`;
+  input.rows = Math.min(4, Math.max(1, files.length));
+  $("batchCopyButton").textContent = `复制${copyLabel(mode)}`;
   setVisible("batchCopyPanel", true);
   message.textContent = "上传成功，正在复制…";
   let copied = false;

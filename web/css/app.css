@@ -634,15 +634,56 @@ input:focus, select:focus {
   transition: all 0.15s ease;
 }
 
-.batch-copy-text {
-  height: auto;
-  padding: 8px 10px;
+.batch-copy-panel {
+  margin-top: 20px;
+  padding: 14px 16px;
+  background: var(--panel-dark);
+  border: 1px solid var(--border-input);
+  border-radius: var(--radius-lg);
+  text-align: left;
+}
+
+.batch-copy-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.batch-copy-message {
+  min-width: 0;
+  color: var(--muted);
+  font-size: 13px;
   line-height: 1.6;
-  white-space: pre-wrap;
   overflow-wrap: anywhere;
-  cursor: text;
-  resize: vertical;
-  margin-bottom: 8px;
+}
+
+.batch-copy-header .button {
+  flex-shrink: 0;
+  min-height: 32px;
+  padding: 5px 12px;
+  font-size: 12px;
+}
+
+.batch-copy-text {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border-input);
+  border-radius: var(--radius-sm);
+  background: var(--panel-input);
+  color: var(--text);
+  font: 12px/1.6 ui-monospace, SFMono-Regular, Menlo, Monaco, monospace;
+  white-space: pre;
+  overflow: auto;
+  resize: none;
+}
+
+.batch-copy-text:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .card-copy-input:hover,
@@ -1353,6 +1394,15 @@ input:focus, select:focus {
 }
 
 @media (max-width: 480px) {
+  .batch-copy-panel {
+    padding: 12px;
+  }
+
+  .batch-copy-header {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
   .result-grid,
   .history-grid,
   .folder-grid {

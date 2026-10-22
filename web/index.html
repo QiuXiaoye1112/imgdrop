@@ -7,7 +7,7 @@
   <link rel="icon" type="image/png" href="/avatar.png">
   <link rel="apple-touch-icon" href="/avatar.png">
   <title>ImgDrop · 极简图片图床</title>
-  <link rel="stylesheet" href="/css/app.css?v=2026101901">
+  <link rel="stylesheet" href="/css/app.css?v=2026102201">
   <script src="/js/theme-boot.js?v=2026082511"></script>
 </head>
 <body class="auth-checking">
@@ -110,10 +110,12 @@
           </div>
 
           <p id="uploadStatus" class="status" role="status"></p>
-          <div id="batchCopyPanel" class="hidden">
-            <p id="batchCopyMessage" class="status" role="status"></p>
-            <textarea id="batchCopyText" class="card-copy-input batch-copy-text" rows="3" readonly aria-label="本次上传的复制内容"></textarea>
-            <button id="batchCopyButton" class="button secondary" type="button">复制本次结果</button>
+          <div id="batchCopyPanel" class="batch-copy-panel hidden">
+            <div class="batch-copy-header">
+              <p id="batchCopyMessage" class="batch-copy-message" role="status"></p>
+              <button id="batchCopyButton" class="button secondary" type="button">复制链接</button>
+            </div>
+            <textarea id="batchCopyText" class="batch-copy-text" rows="1" wrap="off" readonly aria-label="本次上传的复制内容"></textarea>
           </div>
         </section>
 
@@ -335,6 +337,6 @@
   </div>
 
   <div id="toast" class="toast" role="status"></div>
-  <script src="/js/app.js?v=2026101901" defer></script>
+  <script src="/js/app.js?v=2026102201" defer></script>
 </body>
 </html>
